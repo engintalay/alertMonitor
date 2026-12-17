@@ -1,0 +1,17 @@
+[Unit]
+Description=AlertMonitor - Mattermost mesaj dinleyici
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/engin/projects/alertMonitor
+ExecStart=/usr/bin/node /home/engin/projects/alertMonitor/dist/index.js
+EnvironmentFile=-/home/engin/projects/alertMonitor/.env
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/home/engin/projects/alertMonitor/logs/alertmonitor.log
+StandardError=append:/home/engin/projects/alertMonitor/logs/alertmonitor.log
+
+[Install]
+WantedBy=default.target

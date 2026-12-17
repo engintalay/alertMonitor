@@ -1,0 +1,63 @@
+# AlertMonitor kurallari
+#
+# channels:
+#   "self"              -> kendi kendine DM kanali
+#   "@kullanici"        -> o kullanici ile DM
+#   "takim/kanal-adi"   -> takim icindeki kanal
+#   "<26 karakter id>"  -> dogrudan channel_id
+#
+# match:
+#   keywords bos ve regex yoksa kural kanaldaki her mesaja uyar.
+#   keywords veya regex'ten biri eslesirse tetiklenir (OR).
+#   case_sensitive=false iken Turkce locale ile kucuk harfe cevrilir.
+#
+# action.type:
+#   reply  -> ayni kanalda thread cevabi (root_id = post.root_id || post.id)
+#   post   -> target kanalina yeni mesaj (target: same ise ayni kanal)
+#   react  -> mesaja emoji reaksiyonu
+#   http   -> harici HTTP cagrisi
+#   exec   -> komut calistir (ALLOW_EXEC=true gerekir)
+#
+# Sablonlar: {{message}} {{username}} {{channel}} {{post_id}} {{rule}} {{match}}
+
+rules:
+  - name: kendine-dm-alarm
+    enabled: true
+    match:
+      channels: ["self"]
+      keywords: ["ALARM", "HATA", "ACIL"]
+      regex: "(?i)kritik|failed|exception"
+      from_users: []
+      mention_me: false
+      ignore_own: false
+      case_sensitive: false
+    action:
+      type: reply
+      target: same
+      message: "Alarm yakalandi: {{match}} | {{message}}"
+
+  # Ornek: belirli bir kanaldaki mesaji baska kanala tasi
+  # - name: kanal-tasima
+  #   enabled: false
+  #   match:
+  #     channels: ["takim/kovusturma-alarm"]
+  #     keywords: ["ODEME"]
+  #   action:
+  #     type: post
+  #     target: "takim/kovusturma-analiz-test"
+  #     message: "{{username}} -> {{message}}"
+
+  # Ornek: harici HTTP
+  # - name: http-bildirim
+  #   enabled: false
+  #   match:
+  #     channels: ["self"]
+  #     keywords: ["DEPLOY"]
+  #   action:
+  #     type: http
+  #     http:
+  #       url: "https://example.internal/hook"
+  #       method: POST
+  #       headers:
+  #         Content-Type: application/json
+  #       body: '{"text":"{{message}}"}'

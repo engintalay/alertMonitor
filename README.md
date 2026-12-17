@@ -1,0 +1,103 @@
+# AlertMonitor
+
+Mattermost'ta **kullanıcı hesabıyla** mesaj dinleyip kurala göre aksiyon alan servis.
+Webhook veya bot hesabı gerektirmez; REST API + WebSocket kullanır.
+
+## Gereksinimler
+
+- Node.js >= 22 (bu projede v25 ile test edildi)
+- Mattermost kullanıcı hesabı
+- `browser` modu için Chrome açık ve oturum açmış olmalı
+
+## Kurulum
+
+```bash
+./scripts/install.sh
+# .env dosyasını düzenle
+./scripts/run.sh
+./scripts/status.sh
+./scripts/stop.sh
+```
+
+## Token kaynakları
+
+### `AUTH_MODE=browser` (varsayılan)
+
+Chrome'un cookie veritabanından `MMAUTHTOKEN` okunur:
+
+- `CHROME_PROFILE_DIR` → `Cookies` dosyasını içeren dizin
+- Linux'ta `v10` AES-128-CBC, anahtar `PBKDF2("peanuts", "saltysalt")`
+- Chrome >= 130 plaintext başına `SHA256(host)` ekler; kod otomatik ayıklar
+- Token süresi dolunca veya 401 alınınca cookie yeniden okunur
+
+Chrome kapalıysa son okunan token ~30 gün geçerlidir. Chrome farklı bir keyring
+kullanıyorsa çözme başarısız olur; o zaman `login` moduna geçin.
+
+### `AUTH_MODE=login`
+
+LDAP kullanıcı adı/şifre ile `POST /api/v4/users/login` çağrılır:
+
+```env
+AUTH_MODE=login
+MM_LOGIN_ID=etalay
+MM_PASSWORD_FILE=/home/engin/.secrets/mm-password
+```
+
+- Şifreyi `.env` yerine `MM_PASSWORD_FILE` (chmod 600) veya keyring'de tutun.
+- MFA aktifse login modu TOTP olmadan çalışmaz; `browser` modunu kullanın.
+- Yanlış şifreyle tekrar denemek AD hesabını kilitleyebilir; servis ısrar etmez.
+
+### `MM_TOKEN`
+
+Test için doğrudan token verilebilir; diğer modları ezer.
+
+## Kurallar (`config/rules.yaml`)
+
+```yaml
+rules:
+  - name: kendine-dm-alarm
+    match:
+      channels: ["self"]          # self | @kullanici | takim/kanal | channel_id
+      keywords: ["ALARM", "HATA"]
+      regex: "(?i)kritik|failed"
+      from_users: []              # boş = herkes
+      mention_me: false
+      ignore_own: false           # self-DM'de mesajı siz atarsınız
+      case_sensitive: false
+    action:
+      type: reply                 # reply | post | react | http | exec
+      target: same                # same | @kullanici | takim/kanal | channel_id
+      message: "Alarm: {{match}} | {{message}}"
+```
+
+- `keywords` veya `regex` boşsa kural kanaldaki her mesaja uyar; doluysa OR ile eşleşir.
+- Şablonlar: `{{message}}`, `{{username}}`, `{{channel}}`, `{{post_id}}`, `{{rule}}`, `{{match}}`.
+- Dosya değişince kurallar yeniden yüklenir (hot-reload).
+- Uygulamanın gönderdiği mesajlar `props.alertmonitor.generated=true` taşır ve
+  döngüyü önlemek için filtrelenir.
+
+## Test
+
+```bash
+npm run check     # token + /users/me + self-DM kanalı
+npm run listen -- 60   # 60 sn boyunca WebSocket olaylarını yazdır
+DRY_RUN=true ./scripts/run.sh
+```
+
+## systemd (kullanıcı servisi)
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp systemd/alertmonitor.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now alertmonitor
+journalctl --user -u alertmonitor -f
+```
+
+## Güvenlik notları
+
+- Token/şifre repoya girmez; `.env` ve `data/` `.gitignore`'da.
+- Loglar JSON'dur; token/şifre loglanmaz.
+- `exec` aksiyonu varsayılan kapalıdır (`ALLOW_EXEC=true` gerekir).
+- Kullanıcı hesabıyla otomasyon kurum politikasına aykırı olabilir; token iptal
+  edilebilir. Uzun vadede bot hesabı + PAT en sağlam yoldur.

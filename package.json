@@ -1,0 +1,27 @@
+{
+  "name": "alertmonitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mattermost mesajlarini kullanici hesabiyla dinleyip kurala gore aksiyon alan servis",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "check": "tsx scripts/check.ts",
+    "listen": "tsx scripts/listen.ts"
+  },
+  "dependencies": {
+    "yaml": "^2.6.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
