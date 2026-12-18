@@ -8,6 +8,7 @@ export interface MMWebSocketOptions {
   logger: Logger;
   onEvent: (message: WSMessage) => void;
   onConnect?: () => void | Promise<void>;
+  onDisconnect?: () => void;
   maxBackoffMs?: number;
 }
 
@@ -97,6 +98,8 @@ export class MMWebSocket {
     socket.onclose = (event: CloseEvent) => {
       if (this.socket === socket) this.socket = undefined;
       if (this.stopped) return;
+
+      this.options.onDisconnect?.();
 
       const livedMs = this.openedAt ? Date.now() - this.openedAt : 0;
       if (livedMs < 5000) {

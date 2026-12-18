@@ -60,4 +60,8 @@ export class ChannelResolver {
   clear(): void {
     this.cache.clear();
   }
+
+  entries(): Array<{ spec: string; channelId: string }> {
+    return [...this.cache.entries()].map(([spec, channelId]) => ({ spec, channelId }));
+  }
 }

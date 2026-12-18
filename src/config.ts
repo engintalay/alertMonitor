@@ -28,6 +28,9 @@ const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   WS_HEALTH_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   WS_MAX_BACKOFF_MS: z.coerce.number().int().positive().default(60_000),
+  WEB_ENABLED: boolFromEnv.default(true),
+  WEB_HOST: z.string().default('127.0.0.1'),
+  WEB_PORT: z.coerce.number().int().positive().default(8787),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema> & {
@@ -144,16 +147,42 @@ const RulesFileSchema = z.object({
 });
 
 export function loadRules(path: string): Rule[] {
-  const raw = readFileSync(path, 'utf8');
+  return parseRulesText(readFileSync(path, 'utf8'), path);
+}
+
+export function parseRulesText(raw: string, source = 'rules'): Rule[] {
   const doc = parseYaml(raw);
   const parsed = RulesFileSchema.safeParse(doc ?? {});
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
       .join('; ');
-    throw new Error(`Gecersiz kural dosyasi (${path}): ${issues}`);
+    throw new Error(`Gecersiz kural dosyasi (${source}): ${issues}`);
   }
   return parsed.data.rules;
+}
+
+export type ValidationResult =
+  | { ok: true; rules: Rule[] }
+  | { ok: false; errors: string[] };
+
+/** YAML metnini dosyaya yazmadan dogrular (web arayuzu icin). */
+export function validateRulesText(raw: string): ValidationResult {
+  try {
+    const doc = parseYaml(raw);
+    const parsed = RulesFileSchema.safeParse(doc ?? {});
+    if (!parsed.success) {
+      return {
+        ok: false,
+        errors: parsed.error.issues.map(
+          (issue) => `${issue.path.join('.') || '(kok)'}: ${issue.message}`,
+        ),
+      };
+    }
+    return { ok: true, rules: parsed.data.rules };
+  } catch (error) {
+    return { ok: false, errors: [(error as Error).message] };
+  }
 }
 
 export interface RulesWatcher {

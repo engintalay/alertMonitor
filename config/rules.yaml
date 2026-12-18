@@ -24,8 +24,8 @@ rules:
   - name: kendine-dm-alarm
     enabled: true
     match:
-      channels: ["self"]
-      keywords: ["ALARM", "HATA", "ACIL"]
+      channels: [ "self" ]
+      keywords: [ "ALARM", "HATA", "ACIL" ]
       regex: "(?i)kritik|failed|exception"
       from_users: []
       mention_me: false
@@ -35,7 +35,6 @@ rules:
       type: reply
       target: same
       message: "Alarm yakalandi: {{match}} | {{message}}"
-
   # Ornek: belirli bir kanaldaki mesaji baska kanala tasi
   # - name: kanal-tasima
   #   enabled: false

@@ -6,12 +6,16 @@ import { MMClient } from './mm/client.js';
 import { ChannelResolver } from './mm/resolve.js';
 import { MMWebSocket } from './mm/ws.js';
 import { Store } from './store.js';
+import { StatusBoard } from './status.js';
 import { createTokenProvider } from './token/index.js';
 import type { MMPost, PostedEventData, WSMessage } from './types.js';
+import { startWebServer } from './web/server.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
   const logger = new Logger(config.logLevel);
+  const status = new StatusBoard();
+  status.dryRun = config.DRY_RUN;
   const store = new Store(config.dbPath);
   const tokens = createTokenProvider(config, logger);
   const client = new MMClient(config.baseUrl, tokens, logger.child('api'));
@@ -43,9 +47,16 @@ async function main(): Promise<void> {
   }
 
   let compiled: CompiledRule[] = [];
+  let lastRulesKey = '';
 
   async function reload(rules: Rule[]): Promise<void> {
+    // Watcher ve web kaydi ayni icerigi tetikleyebilir; tekrar derlemeyi atla.
+    const key = JSON.stringify(rules);
+    if (key === lastRulesKey) return;
+    lastRulesKey = key;
     compiled = await compileRules(rules, resolver, client, me, logger.child('rules'));
+    status.rules = compiled.map((item) => item.rule.name);
+    status.channels = resolver.entries();
     logger.info('Kurallar yuklendi', {
       count: compiled.length,
       rules: compiled.map((item) => item.rule.name),
@@ -105,7 +116,9 @@ async function main(): Promise<void> {
             allowExec: config.ALLOW_EXEC,
           },
         );
+        status.markAction();
       } catch (error) {
+        status.markError((error as Error).message);
         logger.error('Aksiyon basarisiz', {
           rule: match.compiled.rule.name,
           postId: post.id,
@@ -144,8 +157,15 @@ async function main(): Promise<void> {
     tokens,
     logger: logger.child('ws'),
     maxBackoffMs: config.WS_MAX_BACKOFF_MS,
-    onConnect: catchUp,
+    onConnect: async () => {
+      status.wsConnected = true;
+      await catchUp();
+    },
+    onDisconnect: () => {
+      status.wsConnected = false;
+    },
     onEvent: (message: WSMessage) => {
+      status.markEvent();
       if (message.event !== 'posted') return;
       const data = message.data as PostedEventData | undefined;
       if (!data?.post) return;
@@ -161,6 +181,7 @@ async function main(): Promise<void> {
       if (watchedChannelIds().has(post.channel_id)) {
         store.setLastSeen(post.channel_id, post.create_at);
       }
+      status.markPost();
 
       void handlePost(post, data.sender_name).catch((error: unknown) => {
         logger.error('Mesaj islenemedi', {
@@ -172,6 +193,23 @@ async function main(): Promise<void> {
   });
 
   ws.start();
+
+  const web = config.WEB_ENABLED
+    ? startWebServer({
+        host: config.WEB_HOST,
+        port: config.WEB_PORT,
+        rulesPath: config.rulesPath,
+        status,
+        onRulesSaved: async () => {
+          await reload(loadRules(config.rulesPath));
+        },
+        logger: logger.child('web'),
+      })
+    : undefined;
+
+  if (web) {
+    logger.info('Kural yonetimi', { url: web.url });
+  }
 
   const healthTimer = setInterval(() => {
     void client
@@ -203,6 +241,7 @@ async function main(): Promise<void> {
     clearInterval(pruneTimer);
     watcher.close();
     ws.stop();
+    web?.close();
     store.close();
     setTimeout(() => process.exit(0), 200).unref();
   };

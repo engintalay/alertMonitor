@@ -76,6 +76,23 @@ rules:
 - Uygulamanın gönderdiği mesajlar `props.alertmonitor.generated=true` taşır ve
   döngüyü önlemek için filtrelenir.
 
+## Kural yönetimi (web arayüzü)
+
+Servis çalışırken tarayıcıdan:
+
+```
+http://127.0.0.1:8787
+```
+
+- Kural listesi: aç/kapa anahtarı, silme, kanal/keyword/aksiyon özeti
+- `rules.yaml` editörü: **Doğrula** (dosyaya yazmadan kontrol), **Kaydet** (yazar + anında devreye alır), **Geri Al**
+- Üst bar: WebSocket durumu, kural/aksiyon/hata sayacı, son olay zamanı
+- Yorumlar korunur (aç/kapa ve silme işlemleri YAML belgesi üzerinde yapılır)
+- `Ctrl+S` kaydeder
+
+Sadece `127.0.0.1` dinlenir; `Host` başlığı kontrol edilir (DNS rebinding koruması).
+Ayarlar: `WEB_ENABLED`, `WEB_HOST`, `WEB_PORT`.
+
 ## Test
 
 ```bash

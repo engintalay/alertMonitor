@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AlertMonitor - Kural Yonetimi</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --panel-2: #1e222b;
+    --border: #2a2f3a;
+    --text: #e6e9ef;
+    --muted: #8b93a3;
+    --accent: #4c8dff;
+    --ok: #35c46b;
+    --warn: #e0a63a;
+    --err: #e5534b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--panel);
+    position: sticky; top: 0; z-index: 10;
+  }
+  h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px; font-size: 12px;
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--muted);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.off { background: var(--err); }
+  .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(420px, 1.2fr); gap: 18px; padding: 18px 20px 40px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  section > h2 {
+    margin: 0; padding: 12px 16px; font-size: 13px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .6px; color: var(--muted);
+    border-bottom: 1px solid var(--border); background: var(--panel-2);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .body { padding: 14px 16px; }
+  .rule {
+    border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+    margin-bottom: 10px; background: var(--panel-2);
+  }
+  .rule.disabled { opacity: .55; }
+  .rule-head { display: flex; align-items: center; gap: 10px; }
+  .rule-name { font-weight: 600; font-family: var(--mono); font-size: 13px; }
+  .rule-meta { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font-family: var(--mono); font-size: 11px; padding: 2px 7px; border-radius: 5px;
+    background: #232833; color: #b9c2d4; border: 1px solid var(--border);
+  }
+  .chip.k { color: #9fd0ff; }
+  .chip.a { color: #ffd08a; }
+  button {
+    font: inherit; font-size: 13px; cursor: pointer; border-radius: 7px;
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+    padding: 6px 12px; transition: .15s;
+  }
+  button:hover { border-color: #3d4557; background: #262b36; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #3d7cf0; }
+  button.danger { color: var(--err); border-color: #4a2b2b; }
+  button.danger:hover { background: #2a1c1c; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .switch { position: relative; width: 38px; height: 21px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; background: #333a47; border-radius: 999px;
+    cursor: pointer; transition: .2s;
+  }
+  .slider::before {
+    content: ""; position: absolute; width: 15px; height: 15px; left: 3px; top: 3px;
+    background: #cfd6e4; border-radius: 50%; transition: .2s;
+  }
+  .switch input:checked + .slider { background: var(--ok); }
+  .switch input:checked + .slider::before { transform: translateX(17px); background: #fff; }
+  textarea {
+    width: 100%; min-height: 420px; resize: vertical; padding: 12px;
+    background: #0c0e12; color: #d7deea; border: 1px solid var(--border);
+    border-radius: 8px; font-family: var(--mono); font-size: 12.5px; line-height: 1.55;
+    tab-size: 2;
+  }
+  textarea:focus { outline: none; border-color: var(--accent); }
+  .toolbar { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .errors { margin-top: 10px; display: none; }
+  .errors.show { display: block; }
+  .errors ul { margin: 6px 0 0; padding-left: 18px; color: #ffb4ae; font-family: var(--mono); font-size: 12px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+  #toast {
+    position: fixed; right: 20px; bottom: 20px; padding: 10px 16px; border-radius: 8px;
+    background: #232833; border: 1px solid var(--border); color: var(--text);
+    opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none;
+    font-size: 13px; max-width: 420px;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+  #toast.ok { border-color: #2c5c3f; }
+  #toast.err { border-color: #5c2c2c; }
+  .stat { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .stat b { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AlertMonitor</h1>
+  <span class="badge"><span id="wsDot" class="dot"></span><span id="wsText">baglaniyor</span></span>
+  <span class="badge" id="dryBadge" style="display:none">DRY RUN</span>
+  <span class="stat">kural: <b id="ruleCount">-</b></span>
+  <span class="stat">aksiyon: <b id="actionCount">-</b></span>
+  <span class="stat">hata: <b id="errorCount">-</b></span>
+  <span class="stat">son olay: <b id="lastEvent">-</b></span>
+  <span class="spacer"></span>
+  <span class="stat" id="uptime"></span>
+</header>
+
+<main>
+  <section>
+    <h2>Kurallar <span class="spacer"></span><button id="refreshBtn">Yenile</button></h2>
+    <div class="body" id="ruleList"><div class="empty">Yukleniyor...</div></div>
+  </section>
+
+  <section>
+    <h2>rules.yaml</h2>
+    <div class="body">
+      <textarea id="editor" spellcheck="false"></textarea>
+      <div class="toolbar">
+        <button class="primary" id="saveBtn">Kaydet</button>
+        <button id="validateBtn">Dogrula</button>
+        <button id="revertBtn">Geri Al</button>
+        <span class="spacer"></span>
+        <span class="hint" id="dirtyHint"></span>
+      </div>
+      <div class="errors" id="errors"><strong>Hatalar</strong><ul id="errorList"></ul></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let originalRaw = '';
+let dirty = false;
+
+function toast(msg, kind) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'show ' + (kind || '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.className = ''; }, 3500);
+}
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const text = await res.text();
+  let data;
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+  if (!res.ok) throw new Error(data.error || data.errors?.join('; ') || ('HTTP ' + res.status));
+  return data;
+}
+
+function fmtTime(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  return d.toLocaleTimeString('tr-TR');
+}
+
+function fmtUptime(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return (h ? h + 's ' : '') + (h || m ? m + 'd ' : '') + s + 'sn';
+}
+
+function renderRules(rules) {
+  const list = $('ruleList');
+  $('ruleCount').textContent = rules.length;
+  if (!rules.length) {
+    list.innerHTML = '<div class="empty">Kural yok. Sagdaki YAML alanindan ekleyin.</div>';
+    return;
+  }
+  list.innerHTML = '';
+  for (const r of rules) {
+    const card = document.createElement('div');
+    card.className = 'rule' + (r.enabled ? '' : ' disabled');
+
+    const head = document.createElement('div');
+    head.className = 'rule-head';
+
+    const sw = document.createElement('label');
+    sw.className = 'switch';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = r.enabled;
+    cb.addEventListener('change', () => toggleRule(r.name, cb.checked, cb));
+    const sl = document.createElement('span');
+    sl.className = 'slider';
+    sw.append(cb, sl);
+
+    const name = document.createElement('span');
+    name.className = 'rule-name';
+    name.textContent = r.name;
+
+    const spacer = document.createElement('span');
+    spacer.className = 'spacer';
+    spacer.style.flex = '1';
+
+    const del = document.createElement('button');
+    del.className = 'danger';
+    del.textContent = 'Sil';
+    del.addEventListener('click', () => deleteRule(r.name));
+
+    head.append(sw, name, spacer, del);
+
+    const meta = document.createElement('div');
+    meta.className = 'rule-meta';
+    for (const ch of r.channels) meta.append(chip(ch, ''));
+    for (const kw of r.keywords) meta.append(chip(kw, 'k'));
+    if (r.regex) meta.append(chip('/' + r.regex + '/', 'k'));
+    meta.append(chip(r.actionType + (r.target && r.target !== 'same' ? ' -> ' + r.target : ''), 'a'));
+
+    card.append(head, meta);
+    list.append(card);
+  }
+}
+
+function chip(text, cls) {
+  const el = document.createElement('span');
+  el.className = 'chip ' + (cls || '');
+  el.textContent = text;
+  return el;
+}
+
+async function loadRules() {
+  const data = await api('/api/rules');
+  originalRaw = data.raw;
+  $('editor').value = data.raw;
+  dirty = false;
+  updateDirty();
+  renderRules(data.rules);
+}
+
+async function loadStatus() {
+  try {
+    const s = await api('/api/status');
+    $('wsDot').className = 'dot ' + (s.wsConnected ? 'on' : 'off');
+    $('wsText').textContent = s.wsConnected ? 'bagli' : 'baglanti yok';
+    $('dryBadge').style.display = s.dryRun ? '' : 'none';
+    $('actionCount').textContent = s.actionCount;
+    $('errorCount').textContent = s.errorCount;
+    $('lastEvent').textContent = fmtTime(s.lastEventAt);
+    $('uptime').textContent = 'calisma: ' + fmtUptime(s.uptimeSec);
+    $('ruleCount').textContent = s.rules.length;
+  } catch (e) {
+    $('wsDot').className = 'dot off';
+    $('wsText').textContent = 'servis yok';
+  }
+}
+
+async function toggleRule(name, enabled, cb) {
+  try {
+    const data = await api('/api/rules/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, enabled }),
+    });
+    originalRaw = data.raw;
+    if (!dirty) $('editor').value = data.raw;
+    renderRules(data.rules);
+    toast((enabled ? 'Acildi: ' : 'Kapatildi: ') + name, 'ok');
+  } catch (e) {
+    cb.checked = !enabled;
+    toast('Hata: ' + e.message, 'err');
+  }
+}
+
+async function deleteRule(name) {
+  if (!confirm('Kural silinsin mi: ' + name + '?')) return;
+  try {
+    const data = await api('/api/rules/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    originalRaw = data.raw;
+    if (!dirty) $('editor').value = data.raw;
+    renderRules(data.rules);
+    toast('Silindi: ' + name, 'ok');
+  } catch (e) {
+    toast('Hata: ' + e.message, 'err');
+  }
+}
+
+function showErrors(errors) {
+  const box = $('errors');
+  const list = $('errorList');
+  list.innerHTML = '';
+  if (!errors || !errors.length) { box.classList.remove('show'); return; }
+  for (const err of errors) {
+    const li = document.createElement('li');
+    li.textContent = err;
+    list.append(li);
+  }
+  box.classList.add('show');
+}
+
+async function validate() {
+  try {
+    const data = await api('/api/rules/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw: $('editor').value }),
+    });
+    showErrors([]);
+    toast('Gecerli: ' + data.rules.length + ' kural', 'ok');
+    return true;
+  } catch (e) {
+    showErrors(e.message.split('; '));
+    toast('Dogrulama hatasi', 'err');
+    return false;
+  }
+}
+
+async function save() {
+  const btn = $('saveBtn');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/rules', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw: $('editor').value }),
+    });
+    originalRaw = $('editor').value;
+    dirty = false;
+    updateDirty();
+    showErrors([]);
+    renderRules(data.rules);
+    toast('Kaydedildi, kurallar yeniden yuklendi', 'ok');
+  } catch (e) {
+    showErrors(e.message.split('; '));
+    toast('Kaydedilemedi', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function updateDirty() {
+  $('dirtyHint').textContent = dirty ? 'kaydedilmemis degisiklik' : '';
+}
+
+$('editor').addEventListener('input', () => {
+  dirty = $('editor').value !== originalRaw;
+  updateDirty();
+});
+$('editor').addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const el = e.target;
+    const start = el.selectionStart, end = el.selectionEnd;
+    el.value = el.value.slice(0, start) + '  ' + el.value.slice(end);
+    el.selectionStart = el.selectionEnd = start + 2;
+    dirty = el.value !== originalRaw;
+    updateDirty();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    e.preventDefault();
+    save();
+  }
+});
+$('saveBtn').addEventListener('click', save);
+$('validateBtn').addEventListener('click', validate);
+$('revertBtn').addEventListener('click', () => {
+  $('editor').value = originalRaw;
+  dirty = false;
+  updateDirty();
+  showErrors([]);
+});
+$('refreshBtn').addEventListener('click', () => {
+  loadRules().then(() => toast('Yenilendi', 'ok')).catch((e) => toast('Hata: ' + e.message, 'err'));
+});
+
+loadRules().catch((e) => toast('Kurallar yuklenemedi: ' + e.message, 'err'));
+loadStatus();
+setInterval(loadStatus, 5000);
+</script>
+</body>
+</html>
