@@ -121,6 +121,52 @@ export function startWebServer(options: WebServerOptions): WebServer {
       return;
     }
 
+    if (method === 'POST' && path === '/api/rules/update') {
+      const body = await readJson<{ originalName?: string; rule?: unknown }>(req);
+      const originalName = String(body.originalName ?? '');
+      const parsed = RuleSchema.safeParse(body.rule);
+      if (!parsed.success) {
+        const errors = parsed.error.issues.map(
+          (issue) => `${issue.path.join('.') || '(kok)'}: ${issue.message}`,
+        );
+        sendJson(res, 400, { error: errors.join('; '), errors });
+        return;
+      }
+      const rule = parsed.data;
+      const raw = readFileSync(options.rulesPath, 'utf8');
+      const doc = parseDocument(raw);
+      const seq = doc.get('rules');
+      if (!isSeq(seq)) throw new Error('rules listesi bulunamadi');
+      const index = seq.items.findIndex((item) => isMap(item) && item.get('name') === originalName);
+      if (index < 0) throw new Error(`Kural bulunamadi: ${originalName}`);
+      const nameTaken = seq.items.some(
+        (item, i) => i !== index && isMap(item) && item.get('name') === rule.name,
+      );
+      if (nameTaken) {
+        sendJson(res, 409, { error: `Bu isimde kural zaten var: ${rule.name}` });
+        return;
+      }
+      // Dugumu yerinde guncelle: kuralin uzerindeki yorumlar korunur.
+      const node = seq.items[index];
+      if (!isMap(node)) throw new Error('Kural dugumu bulunamadi');
+      const next = toRuleNode(rule);
+      node.items = [];
+      for (const [key, value] of Object.entries(next)) {
+        node.set(key, doc.createNode(value));
+      }
+      const nextRaw = doc.toString();
+      const result = validateRulesText(nextRaw);
+      if (!result.ok) {
+        sendJson(res, 400, { error: result.errors.join('; '), errors: result.errors });
+        return;
+      }
+      writeRulesFile(options.rulesPath, nextRaw);
+      await options.onRulesSaved();
+      options.logger.info('Kural guncellendi', { rule: rule.name, originalName });
+      sendJson(res, 200, { ok: true, raw: nextRaw, rules: result.rules.map(summarize) });
+      return;
+    }
+
     if (method === 'PUT' && path === '/api/rules') {
       const body = await readJson<{ raw?: string }>(req);
       const raw = String(body.raw ?? '');
@@ -220,21 +266,33 @@ function toRuleNode(rule: Rule): Record<string, unknown> {
   if (rule.action.type === 'reply' || rule.action.type === 'post') {
     action.message = rule.action.message;
   }
+  if (rule.action.type === 'exec' && rule.action.message) {
+    action.message = rule.action.message;
+  }
   if (rule.action.type === 'react') action.react = rule.action.react;
   if (rule.action.http) action.http = rule.action.http;
   if (rule.action.exec) action.exec = rule.action.exec;
 
-  return { name: rule.name, enabled: rule.enabled, match, action };
+  return { name: rule.name, enabled: rule.enabled, ...(rule.confirm ? { confirm: true } : {}), match, action };
 }
 
 function summarize(rule: Rule) {  return {
     name: rule.name,
     enabled: rule.enabled,
+    confirm: rule.confirm,
     channels: rule.match.channels,
     keywords: rule.match.keywords,
     regex: rule.match.regex ?? null,
+    fromUsers: rule.match.from_users,
+    mentionMe: rule.match.mention_me,
+    ignoreOwn: rule.match.ignore_own,
+    caseSensitive: rule.match.case_sensitive,
     actionType: rule.action.type,
     target: rule.action.target,
+    message: rule.action.message,
+    react: rule.action.react,
+    http: rule.action.http ?? null,
+    exec: rule.action.exec ?? null,
   };
 }
 

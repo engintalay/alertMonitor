@@ -133,6 +133,7 @@ http://127.0.0.1:8787
 
 - Kural listesi: aç/kapa anahtarı, silme, kanal/keyword/aksiyon özeti
 - **Yeni Kural** sihirbazı (4 adım): temel bilgiler → eşleşme → aksiyon → YAML önizleme + kaydet
+- Her kuralda **Düzenle** butonu aynı sihirbazı dolu formla açar; **Güncelle** ile yerinde kaydeder (kuralın YAML yorumları korunur)
 - `rules.yaml` editörü: **Doğrula** (dosyaya yazmadan kontrol), **Kaydet** (yazar + anında devreye alır), **Geri Al**
 - Üst bar: WebSocket durumu, kural/aksiyon/hata sayacı, son olay zamanı
 - Yorumlar korunur (aç/kapa ve silme işlemleri YAML belgesi üzerinde yapılır)

@@ -231,6 +231,7 @@
           <div class="help"><code>self</code> kendi DM, <code>@kullanici</code> DM, <code>takim/kanal</code> veya 26 karakter kanal id.</div>
         </div>
         <label class="check"><input type="checkbox" id="wizEnabled" checked> Kural hemen aktif olsun</label>
+        <label class="check"><input type="checkbox" id="wizConfirm"> Calistirmadan once onay iste (confirm)</label>
       </div>
 
       <div class="wizard-step" data-step="2">
@@ -278,7 +279,7 @@
         <div class="field" id="wizMessageField">
           <label for="wizMessage">Mesaj</label>
           <textarea id="wizMessage" placeholder="Alarm: {{message}} ({{username}})"></textarea>
-          <div class="help">Sablonlar: {{message}} {{username}} {{channel}} {{post_id}} {{rule}} {{match}}</div>
+          <div class="help">Sablonlar: {{message}} {{username}} {{channel}} {{post_id}} {{rule}} {{match}} {{output}} (exec ciktisi)</div>
         </div>
 
         <div class="field" id="wizReactField" style="display:none">
@@ -329,12 +330,13 @@
               <input type="number" id="wizExecTimeout" value="10000" min="1">
             </div>
           </div>
+          <label class="check"><input type="checkbox" id="wizExecReply" checked> Komut ciktisini thread cevabi olarak gonder</label>
         </div>
       </div>
 
       <div class="wizard-step" data-step="4">
         <h4>4. Onizleme ve kaydet</h4>
-        <p class="sub">Asagidaki kural <code>rules.yaml</code> dosyasina eklenecek.</p>
+        <p class="sub" id="wizPreviewSub">Asagidaki kural <code>rules.yaml</code> dosyasina eklenecek.</p>
         <pre id="wizPreview"></pre>
       </div>
     </div>
@@ -419,18 +421,23 @@ function renderRules(rules) {
     spacer.className = 'spacer';
     spacer.style.flex = '1';
 
+    const edit = document.createElement('button');
+    edit.textContent = 'Düzenle';
+    edit.addEventListener('click', () => openEditWizard(r));
+
     const del = document.createElement('button');
     del.className = 'danger';
     del.textContent = 'Sil';
     del.addEventListener('click', () => deleteRule(r.name));
 
-    head.append(sw, name, spacer, del);
+    head.append(sw, name, spacer, edit, del);
 
     const meta = document.createElement('div');
     meta.className = 'rule-meta';
     for (const ch of r.channels) meta.append(chip(ch, ''));
     for (const kw of r.keywords) meta.append(chip(kw, 'k'));
     if (r.regex) meta.append(chip('/' + r.regex + '/', 'k'));
+    if (r.confirm) meta.append(chip('⚠️ onay', 'a'));
     meta.append(chip(r.actionType + (r.target && r.target !== 'same' ? ' -> ' + r.target : ''), 'a'));
 
     card.append(head, meta);
@@ -596,6 +603,8 @@ $('refreshBtn').addEventListener('click', () => {
 /* --- Yeni kural sihirbazi --- */
 const WIZ_TOTAL = 4;
 let wizStep = 1;
+let wizMode = 'add'; // 'add' | 'edit'
+let wizOriginalName = null;
 
 function splitList(value) {
   return String(value || '')
@@ -613,7 +622,7 @@ function wizError(msg) {
 
 function updateActionFields() {
   const t = $('wizType').value;
-  $('wizMessageField').style.display = (t === 'reply' || t === 'post') ? '' : 'none';
+  $('wizMessageField').style.display = (t === 'reply' || t === 'post' || t === 'exec') ? '' : 'none';
   $('wizReactField').style.display = t === 'react' ? '' : 'none';
   $('wizHttpFields').style.display = t === 'http' ? '' : 'none';
   $('wizExecFields').style.display = t === 'exec' ? '' : 'none';
@@ -624,6 +633,7 @@ function collectRule() {
   const rule = {
     name: $('wizName').value.trim(),
     enabled: $('wizEnabled').checked,
+    confirm: $('wizConfirm').checked,
     match: {
       channels: splitList($('wizChannels').value),
       keywords: splitList($('wizKeywords').value),
@@ -660,6 +670,7 @@ function collectRule() {
       command: $('wizExecCommand').value.trim(),
       args: splitList($('wizExecArgs').value),
       timeout_ms: Number($('wizExecTimeout').value) || 10000,
+      reply_output: $('wizExecReply').checked,
     };
   }
   return rule;
@@ -673,6 +684,7 @@ function toYaml(rule) {
   const lines = [];
   lines.push('- name: ' + yamlScalar(rule.name));
   lines.push('  enabled: ' + rule.enabled);
+  if (rule.confirm) lines.push('  confirm: true');
   lines.push('  match:');
   lines.push('    channels: ' + JSON.stringify(rule.match.channels));
   if (rule.match.keywords.length) lines.push('    keywords: ' + JSON.stringify(rule.match.keywords));
@@ -696,11 +708,15 @@ function toYaml(rule) {
     if (rule.action.http.body) lines.push('      body: ' + yamlScalar(rule.action.http.body));
     lines.push('      timeout_ms: ' + rule.action.http.timeout_ms);
   }
+  if (rule.action.type === 'exec' && rule.action.message) {
+    lines.push('    message: ' + yamlScalar(rule.action.message));
+  }
   if (rule.action.exec) {
     lines.push('    exec:');
     lines.push('      command: ' + yamlScalar(rule.action.exec.command));
     lines.push('      args: ' + JSON.stringify(rule.action.exec.args));
     lines.push('      timeout_ms: ' + rule.action.exec.timeout_ms);
+    lines.push('      reply_output: ' + (rule.action.exec.reply_output !== false));
   }
   return lines.join('\n') + '\n';
 }
@@ -763,6 +779,7 @@ function resetWizard() {
   $('wizName').value = '';
   $('wizChannels').value = 'self';
   $('wizEnabled').checked = true;
+  $('wizConfirm').checked = false;
   $('wizKeywords').value = '';
   $('wizRegex').value = '';
   $('wizFromUsers').value = '';
@@ -781,11 +798,65 @@ function resetWizard() {
   $('wizExecCommand').value = '';
   $('wizExecArgs').value = '';
   $('wizExecTimeout').value = '10000';
+  $('wizExecReply').checked = true;
   updateActionFields();
+}
+
+function fillWizard(r) {
+  $('wizName').value = r.name || '';
+  $('wizChannels').value = (r.channels || []).join(', ');
+  $('wizEnabled').checked = r.enabled !== false;
+  $('wizConfirm').checked = !!r.confirm;
+  $('wizKeywords').value = (r.keywords || []).join(', ');
+  $('wizRegex').value = r.regex || '';
+  $('wizFromUsers').value = (r.fromUsers || []).join(', ');
+  $('wizMention').checked = !!r.mentionMe;
+  $('wizIgnoreOwn').checked = r.ignoreOwn !== false;
+  $('wizCase').checked = !!r.caseSensitive;
+  $('wizType').value = r.actionType || 'reply';
+  $('wizTarget').value = r.target || 'same';
+  $('wizMessage').value = r.message || '';
+  $('wizReact').value = r.react || 'eyes';
+  if (r.http) {
+    $('wizHttpUrl').value = r.http.url || '';
+    $('wizHttpMethod').value = r.http.method || 'POST';
+    $('wizHttpHeaders').value = r.http.headers ? JSON.stringify(r.http.headers) : '';
+    $('wizHttpBody').value = r.http.body || '';
+    $('wizHttpTimeout').value = r.http.timeout_ms || 10000;
+  }
+  if (r.exec) {
+    $('wizExecCommand').value = r.exec.command || '';
+    $('wizExecArgs').value = (r.exec.args || []).join(', ');
+    $('wizExecTimeout').value = r.exec.timeout_ms || 10000;
+    $('wizExecReply').checked = r.exec.reply_output !== false;
+  }
+  updateActionFields();
+}
+
+function setWizardMode(mode, name) {
+  wizMode = mode;
+  wizOriginalName = name || null;
+  const editing = mode === 'edit';
+  $('wizTitle').textContent = editing ? 'Kuralı Düzenle' : 'Yeni Kural';
+  $('wizSave').textContent = editing ? 'Güncelle' : 'Kaydet';
+  $('wizPreviewSub').innerHTML = editing
+    ? 'Asagidaki kural <code>rules.yaml</code> dosyasinda guncellenecek.'
+    : 'Asagidaki kural <code>rules.yaml</code> dosyasina eklenecek.';
 }
 
 function openWizard() {
   resetWizard();
+  setWizardMode('add', null);
+  wizStep = 1;
+  $('wizardOverlay').classList.add('show');
+  renderWizard();
+  $('wizName').focus();
+}
+
+function openEditWizard(r) {
+  resetWizard();
+  fillWizard(r);
+  setWizardMode('edit', r.name);
   wizStep = 1;
   $('wizardOverlay').classList.add('show');
   renderWizard();
@@ -806,19 +877,26 @@ async function saveWizard() {
     wizError(e.message);
     return;
   }
+  const editing = wizMode === 'edit';
   const btn = $('wizSave');
   btn.disabled = true;
   try {
-    const data = await api('/api/rules/add', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rule }),
-    });
+    const data = editing
+      ? await api('/api/rules/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ originalName: wizOriginalName, rule }),
+        })
+      : await api('/api/rules/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rule }),
+        });
     originalRaw = data.raw;
     if (!dirty) $('editor').value = data.raw;
     renderRules(data.rules);
     closeWizard();
-    toast('Kural eklendi: ' + rule.name, 'ok');
+    toast((editing ? 'Kural guncellendi: ' : 'Kural eklendi: ') + rule.name, 'ok');
   } catch (e) {
     wizError(e.message);
   } finally {
