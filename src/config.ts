@@ -85,6 +85,8 @@ const ExecActionSchema = z.object({
   command: z.string().min(1),
   args: z.array(z.string()).default([]),
   timeout_ms: z.number().int().positive().default(10_000),
+  // Komut ciktisini mesajin thread'ine cevap olarak gonder.
+  reply_output: z.boolean().default(true),
 });
 
 export const RuleSchema = z

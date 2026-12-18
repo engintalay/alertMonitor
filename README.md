@@ -148,6 +148,25 @@ Kuraldan script'e geçen ortam değişkenleri:
 `args` içinde şablon kullanılabilir: `args: ["{{username}}", "{{message}}"]`.
 Komut proje dizininde çalışır; çıkış kodu ve stdout/stderr loglanır (ilk 500 karakter).
 
+Komut çıktısı varsayılan olarak mesajın thread'ine cevap olarak gönderilir
+(`reply_output: true`). Kapatmak için `reply_output: false` yaz. Çıkış boşsa
+`(komut cikti vermedi)`, hata varsa `Komut basarisiz (code N)` satırı eklenir;
+4000 karakterle sınırlandırılır.
+
+Cevap metnini özelleştirmek için `action.message` içinde `{{output}}` kullan:
+
+```yaml
+    action:
+      type: exec
+      message: "Servis durumu:\n{{output}}"
+      exec:
+        command: scripts/ehaciz_mevduat_servis_kontrol.sh
+        reply_output: true
+```
+
+`{{message}}`, `{{username}}`, `{{channel}}`, `{{post_id}}` da kullanılabilir.
+Cevap `alertmonitor.generated` işaretini taşır, döngüye girmez.
+
 ## Test
 
 ```bash

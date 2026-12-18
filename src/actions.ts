@@ -139,6 +139,28 @@ export async function runAction(context: ActionContext, deps: ActionDeps): Promi
         stdout: result.stdout.slice(0, 500),
         stderr: result.stderr.slice(0, 500),
       });
+
+      if (action.exec.reply_output) {
+        const MAX_OUTPUT = 4000;
+        const raw = result.code === 0 ? result.stdout : [result.stderr, result.stdout].filter(Boolean).join('\n');
+        const output = (raw.trim() || '(komut cikti vermedi)').slice(0, MAX_OUTPUT);
+        const header = result.code === 0 ? '' : `Komut basarisiz (code ${result.code})\n`;
+        const body = render(action.message || '{{output}}', context).replaceAll(
+          '{{output}}',
+          header + output,
+        );
+        const reply = await deps.client.createPost({
+          channel_id: context.channelId,
+          message: body,
+          root_id: context.post.root_id || context.post.id,
+          props: GENERATED_PROPS,
+        });
+        deps.logger.info('Komut ciktisi gonderildi', {
+          rule: rule.name,
+          postId: reply.id,
+          code: result.code,
+        });
+      }
       return;
     }
 
