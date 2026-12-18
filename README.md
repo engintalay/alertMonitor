@@ -93,6 +93,48 @@ http://127.0.0.1:8787
 Sadece `127.0.0.1` dinlenir; `Host` başlığı kontrol edilir (DNS rebinding koruması).
 Ayarlar: `WEB_ENABLED`, `WEB_HOST`, `WEB_PORT`.
 
+## exec aksiyonu (uygulama/komut çalıştırma)
+
+`config/rules.yaml` içinde hazır örnek var (`exec-ornek`, varsayılan kapalı):
+
+```yaml
+  - name: exec-ornek
+    enabled: false
+    match:
+      channels: ["self"]
+      keywords: ["EXECTEST"]
+      ignore_own: false
+    action:
+      type: exec
+      exec:
+        command: "scripts/example-action.sh"
+        args: []
+        timeout_ms: 10000
+```
+
+Kullanmak için:
+
+1. `.env` içinde `ALLOW_EXEC=true` yap (varsayılan `false`; kapalıyken exec kuralı hata verir)
+2. Arayüzden kuralı aç veya `enabled: true` yap
+3. Test: kendine DM'den `EXECTEST deneme` yaz
+
+Örnek script (`scripts/example-action.sh`) mesajı `logs/actions.log`'a yazar ve
+`notify-send` varsa masaüstü bildirimi gönderir.
+
+Kuraldan script'e geçen ortam değişkenleri:
+
+| Değişken | İçerik |
+|---|---|
+| `AM_RULE` | kural adı |
+| `AM_POST_ID` | mesaj id |
+| `AM_CHANNEL_ID` | kanal id |
+| `AM_USERNAME` | gönderen kullanıcı |
+| `AM_MESSAGE` | mesaj metni |
+| `AM_MATCH` | eşleşen keyword/regex listesi |
+
+`args` içinde şablon kullanılabilir: `args: ["{{username}}", "{{message}}"]`.
+Komut proje dizininde çalışır; çıkış kodu ve stdout/stderr loglanır (ilk 500 karakter).
+
 ## Test
 
 ```bash

@@ -46,6 +46,20 @@ rules:
   #     target: "takim/kovusturma-analiz-test"
   #     message: "{{username}} -> {{message}}"
 
+  # Ornek: exec - mesaji logs/actions.log'a yaz + masaustu bildirimi
+  # ALLOW_EXEC=true olmadan calismaz (guvenlik).
+  - name: exec-ornek
+    enabled: false
+    match:
+      channels: [ "self" ]
+      keywords: [ "EXECTEST" ]
+      ignore_own: false
+    action:
+      type: exec
+      exec:
+        command: "scripts/example-action.sh"
+        args: []
+        timeout_ms: 10000
   # Ornek: harici HTTP
   # - name: http-bildirim
   #   enabled: false
