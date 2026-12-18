@@ -62,3 +62,24 @@ export interface PostedEventData {
   post?: string;
   mentions?: string;
 }
+
+export interface ReactionEventData {
+  /** Mattermost bu alani JSON metin olarak gonderir; bazı surumlerde nesnedir. */
+  reaction?: string | ReactionInfo;
+  post?: string;
+  channel_id?: string;
+  user_id?: string;
+  post_id?: string;
+  emoji_name?: string;
+}
+
+export interface ReactionInfo {
+  userId?: string;
+  postId?: string;
+  emojiName?: string;
+  channelId?: string;
+  // Mattermost olayindaki ham alan adlari.
+  user_id?: string;
+  post_id?: string;
+  emoji_name?: string;
+}

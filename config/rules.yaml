@@ -90,6 +90,41 @@ rules:
         command: scripts/ehaciz_mevduat_servis_kontrol.sh
         args: []
         timeout_ms: 30000
+  - name: EHaciz Mevduat Servis Başlat
+    enabled: true
+    confirm: true
+    match:
+      channels:
+        - self
+      keywords:
+        - ehb_mevduat_servis_calistir
+      from_users:
+        - "@etalay"
+      ignore_own: false
+    action:
+      type: exec
+      exec:
+        command: scripts/ehaciz_mevduat_servis_start.sh
+        args: []
+        timeout_ms: 10000
+        reply_output: true
+  - name: EHaciz Mevduat Log Goster
+    enabled: true
+    match:
+      channels:
+        - self
+      keywords:
+        - ehb_mevduat_log_goster
+      from_users:
+        - "@etalay"
+      ignore_own: false
+    action:
+      type: exec
+      exec:
+        command: scripts/ehaciz_mevduat_servis_log_goster.sh
+        args: []
+        timeout_ms: 10000
+        reply_output: true
   # Ornek: harici HTTP
   # - name: http-bildirim
   #   enabled: false

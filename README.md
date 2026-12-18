@@ -88,6 +88,41 @@ help  !help  ?  yardim  yardım  komutlar  komut
 Liste `config/rules.yaml`'dan canlı üretilir; kural eklenince/silinince otomatik güncellenir.
 Yardım cevabı da `alertmonitor.generated` işaretini taşır, döngüye girmez.
 
+## Menü (tıklayarak seçim)
+
+Hesap sahibi bir kanala `menu` yazınca açık kurallar numaralı olarak listelenir ve
+mesaja 1️⃣…9️⃣ reaksiyonları eklenir. Emojiye tıklamak (reaksiyonu eklemek/kaldırmak)
+veya menü thread'ine `1`…`9` yazmak seçilen kuralı çalıştırır.
+
+```
+menu          # tüm açık kurallar
+menu ehb      # isminde "ehb" geçenler
+```
+
+- Sadece hesap sahibinin seçimi kabul edilir; başkalarının reaksiyonu yok sayılır.
+- En fazla 9 seçenek; kapalı kurallar görünmez.
+- Menü 1 saat geçerli; aynı seçenek tekrar çalıştırılmaz.
+- Başarıda ✅, hatada ❌ reaksiyonu eklenir; hata mesajı thread'e yazılır.
+- Exec çıktısı yine thread cevabı olarak gönderilir.
+
+### Onay gerektiren kurallar
+
+Kurala `confirm: true` eklenirse (menüden veya doğrudan keyword ile tetiklense de)
+aksiyon hemen çalışmaz; şu mesaj gönderilir:
+
+```
+⚠️ Onay gerekli
+EHaciz Mevduat Servis Başlat çalıştırılacak.
+✅ Onayla · ❌ İptal
+```
+
+✅ reaksiyonu (veya thread'e `evet`) aksiyonu çalıştırır, ❌ (veya `hayır`) iptal eder.
+Onay mesajı 30 dakika geçerlidir; aynı onay tekrar kullanılamaz.
+Menüde onay gerektiren kurallar ⚠️ işaretiyle gösterilir.
+
+Webhook/bot veya dışarıdan erişilebilir callback adresi gerekmez; Mattermost
+`reaction_added` / `reaction_removed` olayları WebSocket üzerinden dinlenir.
+
 ## Kural yönetimi (web arayüzü)
 
 Servis çalışırken tarayıcıdan:

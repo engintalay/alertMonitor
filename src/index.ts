@@ -1,15 +1,35 @@
-import { runAction } from './actions.js';
+import { runAction, type ActionContext } from './actions.js';
 import { loadConfig, loadRules, watchRules, type Rule } from './config.js';
-import { compileRules, matchRules, type CompiledRule } from './filters.js';
+import {
+  compileRules,
+  isGeneratedPost,
+  matchRules,
+  type CompiledRule,
+} from './filters.js';
 import { isHelpCommand, renderHelp } from './help.js';
 import { Logger } from './logger.js';
+import {
+  isMenuCommand,
+  menuEmoji,
+  menuFilter,
+  menuRules,
+  optionIndexFromEmoji,
+  optionIndexFromText,
+  renderMenu,
+} from './menu.js';
 import { MMClient } from './mm/client.js';
 import { ChannelResolver } from './mm/resolve.js';
 import { MMWebSocket } from './mm/ws.js';
-import { Store } from './store.js';
+import { Store, type ConfirmationRecord, type MenuRecord } from './store.js';
 import { StatusBoard } from './status.js';
 import { createTokenProvider } from './token/index.js';
-import type { MMPost, PostedEventData, WSMessage } from './types.js';
+import type {
+  MMPost,
+  PostedEventData,
+  ReactionEventData,
+  ReactionInfo,
+  WSMessage,
+} from './types.js';
 import { startWebServer } from './web/server.js';
 
 async function main(): Promise<void> {
@@ -90,7 +110,304 @@ async function main(): Promise<void> {
     return ids;
   }
 
+  // Uygulamanin ekledigi reaksiyonlarin kendi olaylarini ayirmak icin.
+  const autoReactions = new Set<string>();
+  const GENERATED_PROPS = { alertmonitor: { generated: true } };
+
+  async function addAutoReaction(postId: string, emoji: string): Promise<void> {
+    const key = `${postId}:${emoji}`;
+    autoReactions.add(key);
+    setTimeout(() => autoReactions.delete(key), 60_000).unref();
+    try {
+      await client.addReaction(me.id, postId, emoji);
+    } catch (error) {
+      autoReactions.delete(key);
+      logger.warn('Reaksiyon eklenemedi', { emoji, error: (error as Error).message });
+    }
+  }
+
+  function parseReaction(data: ReactionEventData | undefined): ReactionInfo {
+    if (!data) return {};
+    let fromReaction: ReactionInfo = {};
+    if (typeof data.reaction === 'string') {
+      try {
+        fromReaction = JSON.parse(data.reaction) as ReactionInfo;
+      } catch {
+        fromReaction = {};
+      }
+    } else if (data.reaction) {
+      fromReaction = data.reaction;
+    }
+    return {
+      userId: fromReaction.user_id ?? data.user_id,
+      postId: fromReaction.post_id ?? data.post_id,
+      emojiName: fromReaction.emoji_name ?? data.emoji_name,
+      channelId: data.channel_id,
+    };
+  }
+
+  async function requestConfirmation(context: ActionContext): Promise<void> {
+    const post = await client.createPost({
+      channel_id: context.channelId,
+      message: `⚠️ **Onay gerekli**\n**${context.rule.name}** çalıştırılacak.\n✅ Onayla · ❌ İptal`,
+      props: GENERATED_PROPS,
+    });
+    store.saveConfirmation(post.id, context.channelId, me.id, context);
+    await addAutoReaction(post.id, 'white_check_mark');
+    await addAutoReaction(post.id, 'x');
+    logger.info('Onay istendi', { postId: post.id, rule: context.rule.name });
+  }
+
+  async function resolveConfirmation(
+    record: ConfirmationRecord,
+    approved: boolean,
+  ): Promise<void> {
+    const key = `confirm:${record.postId}`;
+    if (store.hasSeen(key)) return;
+    store.markSeen(key, record.postId, 'confirm');
+    store.deleteConfirmation(record.postId);
+
+    if (!approved) {
+      await client
+        .createPost({
+          channel_id: record.channelId,
+          message: 'İşlem iptal edildi.',
+          root_id: record.postId,
+          props: GENERATED_PROPS,
+        })
+        .catch((error: unknown) => {
+          logger.warn('Iptal mesaji gonderilemedi', { error: (error as Error).message });
+        });
+      logger.info('Onay reddedildi', { rule: record.context.rule.name });
+      return;
+    }
+
+    const current = allRules.find((item) => item.name === record.context.rule.name);
+    const context: ActionContext = {
+      ...record.context,
+      rule: current ?? record.context.rule,
+      post: {
+        ...record.context.post,
+        id: record.postId,
+        root_id: '',
+        channel_id: record.channelId,
+        props: GENERATED_PROPS,
+      },
+    };
+
+    try {
+      await runAction(context, {
+        client,
+        resolver,
+        me,
+        logger: logger.child('action'),
+        dryRun: config.DRY_RUN,
+        allowExec: config.ALLOW_EXEC,
+      });
+      status.markAction();
+      logger.info('Onay verildi, aksiyon calistirildi', { rule: context.rule.name });
+    } catch (error) {
+      const message = (error as Error).message;
+      status.markError(message);
+      await client
+        .createPost({
+          channel_id: record.channelId,
+          message: `Aksiyon basarisiz: ${message}`,
+          root_id: record.postId,
+          props: GENERATED_PROPS,
+        })
+        .catch(() => undefined);
+      logger.error('Onayli aksiyon basarisiz', {
+        rule: context.rule.name,
+        error: message,
+      });
+    }
+  }
+
+  async function menuNotice(menu: MenuRecord, message: string): Promise<void> {
+    try {
+      await client.createPost({
+        channel_id: menu.channelId,
+        message,
+        root_id: menu.postId,
+        props: GENERATED_PROPS,
+      });
+    } catch (error) {
+      logger.warn('Menu bilgisi gonderilemedi', { error: (error as Error).message });
+    }
+  }
+
+  async function runMenuOption(menu: MenuRecord, index: number): Promise<void> {
+    const key = `menu-select:${menu.postId}:${index}`;
+    if (store.hasSeen(key)) return;
+    store.markSeen(key, menu.postId, 'menu');
+
+    const rule = allRules.find((item) => item.name === menu.ruleNames[index]);
+    if (!rule) {
+      await menuNotice(menu, 'Secilen kural artik yok.');
+      return;
+    }
+
+    const source: MMPost = {
+      id: menu.postId,
+      create_at: Date.now(),
+      update_at: Date.now(),
+      delete_at: 0,
+      user_id: me.id,
+      channel_id: menu.channelId,
+      root_id: '',
+      message: `${rule.name} (menu)`,
+      props: GENERATED_PROPS,
+    };
+
+    const context: ActionContext = {
+      post: source,
+      channelId: menu.channelId,
+      username: me.username,
+      matched: [rule.name],
+      rule,
+    };
+
+    if (rule.confirm) {
+      await requestConfirmation(context);
+      logger.info('Menu secimi onaya alindi', { rule: rule.name, index: index + 1 });
+      return;
+    }
+
+    try {
+      await runAction(context, {
+        client,
+        resolver,
+        me,
+        logger: logger.child('action'),
+        dryRun: config.DRY_RUN,
+        allowExec: config.ALLOW_EXEC,
+      });
+      status.markAction();
+      await client.addReaction(me.id, menu.postId, 'white_check_mark').catch(() => undefined);
+      logger.info('Menu secimi calistirildi', { rule: rule.name, index: index + 1 });
+    } catch (error) {
+      const message = (error as Error).message;
+      status.markError(message);
+      await client.addReaction(me.id, menu.postId, 'x').catch(() => undefined);
+      await menuNotice(menu, `Menü aksiyonu basarisiz: ${message}`);
+      logger.error('Menu secimi basarisiz', { rule: rule.name, error: message });
+    }
+  }
+
+  async function handleMenuCommand(post: MMPost): Promise<void> {
+    if (post.user_id !== me.id) return;
+    const key = `menu:${post.id}`;
+    if (store.hasSeen(key)) return;
+    store.markSeen(key, post.id, 'menu');
+
+    const filter = menuFilter(post.message ?? '');
+    const rules = menuRules(allRules, filter);
+    if (rules.length === 0) {
+      await client
+        .createPost({
+          channel_id: post.channel_id,
+          message: 'Menü için açık kural yok.',
+          root_id: post.root_id || post.id,
+          props: GENERATED_PROPS,
+        })
+        .catch((error: unknown) => {
+          logger.warn('Menu mesaji gonderilemedi', { error: (error as Error).message });
+        });
+      return;
+    }
+
+    try {
+      // Menu postu root olmali; Mattermost bir reply'ya reply yazilmasina izin vermez.
+      const menuPost = await client.createPost({
+        channel_id: post.channel_id,
+        message: renderMenu(rules, filter),
+        props: GENERATED_PROPS,
+      });
+      store.saveMenu(
+        menuPost.id,
+        post.channel_id,
+        me.id,
+        rules.map((rule) => rule.name),
+      );
+      for (let index = 0; index < rules.length; index += 1) {
+        const emoji = menuEmoji(index);
+        if (emoji) await addAutoReaction(menuPost.id, emoji);
+      }
+      status.markAction();
+      logger.info('Menü gonderildi', { postId: menuPost.id, count: rules.length });
+    } catch (error) {
+      status.markError((error as Error).message);
+      logger.error('Menü gonderilemedi', { error: (error as Error).message });
+    }
+  }
+
+  async function handleReaction(info: ReactionInfo, added: boolean): Promise<void> {
+    const confirmation = info.postId ? store.getConfirmation(info.postId) : undefined;
+    const menu = info.postId ? store.getMenu(info.postId) : undefined;
+    logger.debug('Reaksiyon olayi', {
+      event: added ? 'added' : 'removed',
+      postId: info.postId,
+      emoji: info.emojiName,
+      userId: info.userId,
+      menu: Boolean(menu),
+      confirmation: Boolean(confirmation),
+      auto: info.emojiName ? autoReactions.has(`${info.postId}:${info.emojiName}`) : false,
+    });
+
+    if (confirmation) {
+      if (info.userId && info.userId !== confirmation.ownerId) return;
+      if (!info.emojiName) return;
+      if (added && autoReactions.delete(`${info.postId}:${info.emojiName}`)) return;
+      if (info.emojiName === 'white_check_mark') {
+        await resolveConfirmation(confirmation, true);
+      } else if (info.emojiName === 'x') {
+        await resolveConfirmation(confirmation, false);
+      }
+      return;
+    }
+
+    if (!menu) return;
+    if (info.userId && info.userId !== menu.ownerId) return;
+    if (!info.emojiName) return;
+    const index = optionIndexFromEmoji(info.emojiName);
+    if (index === undefined || index >= menu.ruleNames.length) return;
+    // Uygulamanin ekledigi sayi reaksiyonlari secim sayilmaz.
+    if (added && autoReactions.delete(`${menu.postId}:${info.emojiName}`)) return;
+    await runMenuOption(menu, index);
+  }
+
   async function handlePost(post: MMPost, senderName?: string): Promise<void> {
+    // Uygulamanin urettigi mesajlar hicbir komut/kural tetiklemesin.
+    if (isGeneratedPost(post)) return;
+
+    if (isMenuCommand(post.message ?? '')) {
+      await handleMenuCommand(post);
+      return;
+    }
+
+    // Onay mesaji thread'ine yazilan "evet" / "hayir" da ayni isi yapar.
+    if (post.user_id === me.id && post.root_id) {
+      const confirmation = store.getConfirmation(post.root_id);
+      const answer = (post.message ?? '').trim().toLocaleLowerCase('tr-TR');
+      if (confirmation && ['evet', 'onay', 'onayla', 'yes', 'ok'].includes(answer)) {
+        await resolveConfirmation(confirmation, true);
+        return;
+      }
+      if (confirmation && ['hayir', 'hayır', 'iptal', 'no'].includes(answer)) {
+        await resolveConfirmation(confirmation, false);
+        return;
+      }
+
+      // Menü thread'ine yazilan "1" ... "9" da ayni secimi yapar.
+      const menu = store.getMenu(post.root_id);
+      const index = menu ? optionIndexFromText(post.message ?? '') : undefined;
+      if (menu && index !== undefined) {
+        await runMenuOption(menu, index);
+        return;
+      }
+    }
+
     // Yerlesik yardim komutu: sadece hesap sahibi tetikleyebilir.
     if (post.user_id === me.id && isHelpCommand(post.message ?? '')) {
       const key = `help:${post.id}`;
@@ -126,15 +443,22 @@ async function main(): Promise<void> {
       if (store.hasSeen(key)) continue;
       store.markSeen(key, post.id, match.compiled.rule.name);
 
+      const context: ActionContext = {
+        post,
+        channelId: post.channel_id,
+        username,
+        matched: match.matched,
+        rule: match.compiled.rule,
+      };
+
+      if (match.compiled.rule.confirm) {
+        await requestConfirmation(context);
+        continue;
+      }
+
       try {
         await runAction(
-          {
-            post,
-            channelId: post.channel_id,
-            username,
-            matched: match.matched,
-            rule: match.compiled.rule,
-          },
+          context,
           {
             client,
             resolver,
@@ -194,6 +518,14 @@ async function main(): Promise<void> {
     },
     onEvent: (message: WSMessage) => {
       status.markEvent();
+      if (message.event === 'reaction_added' || message.event === 'reaction_removed') {
+        const info = parseReaction(message.data as ReactionEventData | undefined);
+        if (!info.postId) return;
+        void handleReaction(info, message.event === 'reaction_added').catch((error: unknown) => {
+          logger.error('Reaksiyon islenemedi', { error: (error as Error).message });
+        });
+        return;
+      }
       if (message.event !== 'posted') return;
       const data = message.data as PostedEventData | undefined;
       if (!data?.post) return;

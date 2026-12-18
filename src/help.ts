@@ -50,7 +50,8 @@ export function renderHelp(rules: Rule[]): string {
   const lines: string[] = [];
   lines.push('### AlertMonitor komutlari');
   lines.push('');
-  lines.push('`help` yazarak bu listeyi alabilirsiniz.');
+  lines.push('`help` listeyi gösterir, `menu` kuralları tıklanabilir menüde sunar.');
+  lines.push('`menu ehb` ile isim filtresi uygulanır.');
   lines.push('');
 
   if (rules.length === 0) {

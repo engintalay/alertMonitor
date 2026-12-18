@@ -19,7 +19,11 @@ const ws = new MMWebSocket({
       return;
     }
     if (message.event !== 'posted') {
-      console.log('EVENT', message.event);
+      if (message.event?.startsWith('reaction_')) {
+        console.log('EVENT', message.event, JSON.stringify(message.data));
+      } else {
+        console.log('EVENT', message.event);
+      }
       return;
     }
     const data = message.data as PostedEventData | undefined;

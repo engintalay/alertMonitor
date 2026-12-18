@@ -93,6 +93,8 @@ export const RuleSchema = z
   .object({
     name: z.string().min(1),
     enabled: z.boolean().default(true),
+    // Bu kuralin calistirilmasi icin onay reaksiyonu istenir.
+    confirm: z.boolean().default(false),
     match: z.object({
       channels: z.array(z.string().min(1)).min(1),
       keywords: z.array(z.string()).default([]),

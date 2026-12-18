@@ -75,6 +75,10 @@ export class MMClient {
     );
   }
 
+  async getPost(postId: string): Promise<MMPost> {
+    return this.request<MMPost>(`/api/v4/posts/${encodeURIComponent(postId)}`);
+  }
+
   async createPost(input: {
     channel_id: string;
     message: string;

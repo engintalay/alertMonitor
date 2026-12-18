@@ -1,6 +1,39 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { ActionContext } from './actions.js';
+
+interface MenuRow {
+  post_id: string;
+  channel_id: string;
+  owner_id: string;
+  options_json: string;
+  created_at: number;
+}
+
+export interface MenuRecord {
+  postId: string;
+  channelId: string;
+  ownerId: string;
+  ruleNames: string[];
+  createdAt: number;
+}
+
+interface ConfirmationRow {
+  post_id: string;
+  channel_id: string;
+  owner_id: string;
+  context_json: string;
+  created_at: number;
+}
+
+export interface ConfirmationRecord {
+  postId: string;
+  channelId: string;
+  ownerId: string;
+  context: ActionContext;
+  createdAt: number;
+}
 
 export class Store {
   private readonly db: DatabaseSync;
@@ -20,6 +53,22 @@ export class Store {
       create table if not exists channel_state (
         channel_id text primary key,
         last_seen_ms integer not null
+      );
+
+      create table if not exists menus (
+        post_id text primary key,
+        channel_id text not null,
+        owner_id text not null,
+        options_json text not null,
+        created_at integer not null
+      );
+
+      create table if not exists confirmations (
+        post_id text primary key,
+        channel_id text not null,
+        owner_id text not null,
+        context_json text not null,
+        created_at integer not null
       );
     `);
   }
@@ -53,10 +102,101 @@ export class Store {
       .run(channelId, ms);
   }
 
-  prune(maxAgeMs = 7 * 24 * 60 * 60 * 1000): void {
+  saveMenu(
+    postId: string,
+    channelId: string,
+    ownerId: string,
+    ruleNames: string[],
+  ): void {
     this.db
-      .prepare('delete from seen_posts where created_at < ?')
-      .run(Date.now() - maxAgeMs);
+      .prepare(
+        `insert into menus (post_id, channel_id, owner_id, options_json, created_at)
+         values (?, ?, ?, ?, ?)
+         on conflict(post_id) do update set
+           channel_id = excluded.channel_id,
+           owner_id = excluded.owner_id,
+           options_json = excluded.options_json,
+           created_at = excluded.created_at`,
+      )
+      .run(postId, channelId, ownerId, JSON.stringify(ruleNames), Date.now());
+  }
+
+  /** Sure dolmus menuyu siler ve dondurmez. */
+  getMenu(postId: string, maxAgeMs = 60 * 60 * 1000): MenuRecord | undefined {
+    const row = this.db
+      .prepare('select * from menus where post_id = ?')
+      .get(postId) as MenuRow | undefined;
+    if (!row) return undefined;
+    if (Date.now() - row.created_at > maxAgeMs) {
+      this.db.prepare('delete from menus where post_id = ?').run(postId);
+      return undefined;
+    }
+    let ruleNames: string[];
+    try {
+      const parsed: unknown = JSON.parse(row.options_json);
+      ruleNames = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+    } catch {
+      return undefined;
+    }
+    return {
+      postId: row.post_id,
+      channelId: row.channel_id,
+      ownerId: row.owner_id,
+      ruleNames,
+      createdAt: row.created_at,
+    };
+  }
+
+  deleteMenu(postId: string): void {
+    this.db.prepare('delete from menus where post_id = ?').run(postId);
+  }
+
+  saveConfirmation(postId: string, channelId: string, ownerId: string, context: ActionContext): void {
+    this.db
+      .prepare(
+        `insert into confirmations (post_id, channel_id, owner_id, context_json, created_at)
+         values (?, ?, ?, ?, ?)
+         on conflict(post_id) do update set
+           channel_id = excluded.channel_id,
+           owner_id = excluded.owner_id,
+           context_json = excluded.context_json,
+           created_at = excluded.created_at`,
+      )
+      .run(postId, channelId, ownerId, JSON.stringify(context), Date.now());
+  }
+
+  getConfirmation(postId: string, maxAgeMs = 30 * 60 * 1000): ConfirmationRecord | undefined {
+    const row = this.db
+      .prepare('select * from confirmations where post_id = ?')
+      .get(postId) as ConfirmationRow | undefined;
+    if (!row) return undefined;
+    if (Date.now() - row.created_at > maxAgeMs) {
+      this.db.prepare('delete from confirmations where post_id = ?').run(postId);
+      return undefined;
+    }
+    try {
+      const context = JSON.parse(row.context_json) as ActionContext;
+      return {
+        postId: row.post_id,
+        channelId: row.channel_id,
+        ownerId: row.owner_id,
+        context,
+        createdAt: row.created_at,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  deleteConfirmation(postId: string): void {
+    this.db.prepare('delete from confirmations where post_id = ?').run(postId);
+  }
+
+  prune(maxAgeMs = 7 * 24 * 60 * 60 * 1000): void {
+    const cutoff = Date.now() - maxAgeMs;
+    this.db.prepare('delete from seen_posts where created_at < ?').run(cutoff);
+    this.db.prepare('delete from menus where created_at < ?').run(cutoff);
+    this.db.prepare('delete from confirmations where created_at < ?').run(cutoff);
   }
 
   close(): void {
