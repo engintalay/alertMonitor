@@ -74,6 +74,22 @@ rules:
         command: "scripts/ehaciz-bekleyen.sh"
         args: []
         timeout_ms: 60000
+  - name: EHaciz Mevduat Servis Kontrol
+    enabled: true
+    match:
+      channels:
+        - self
+      keywords:
+        - ehb_mevduat_servis_kontrol
+      from_users:
+        - "@etalay"
+      ignore_own: false
+    action:
+      type: exec
+      exec:
+        command: scripts/ehaciz_mevduat_servis_kontrol.sh
+        args: []
+        timeout_ms: 30000
   # Ornek: harici HTTP
   # - name: http-bildirim
   #   enabled: false
