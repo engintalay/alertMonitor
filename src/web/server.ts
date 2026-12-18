@@ -1,7 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { isMap, isSeq, parseDocument } from 'yaml';
-import { validateRulesText, type Rule } from '../config.js';
+import { validateRulesText, RuleSchema, type Rule } from '../config.js';
 import type { Logger } from '../logger.js';
 import type { StatusBoard } from '../status.js';
 
@@ -80,6 +80,44 @@ export function startWebServer(options: WebServerOptions): WebServer {
         return;
       }
       sendJson(res, 200, { ok: true, rules: result.rules.map(summarize) });
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/rules/add') {
+      const body = await readJson<{ rule?: unknown }>(req);
+      const parsed = RuleSchema.safeParse(body.rule);
+      if (!parsed.success) {
+        const errors = parsed.error.issues.map(
+          (issue) => `${issue.path.join('.') || '(kok)'}: ${issue.message}`,
+        );
+        sendJson(res, 400, { error: errors.join('; '), errors });
+        return;
+      }
+      const rule = parsed.data;
+      const raw = readFileSync(options.rulesPath, 'utf8');
+      const doc = parseDocument(raw);
+      let seq = doc.get('rules');
+      if (!isSeq(seq)) {
+        doc.set('rules', doc.createNode([]));
+        seq = doc.get('rules');
+      }
+      if (!isSeq(seq)) throw new Error('rules listesi olusturulamadi');
+      const exists = seq.items.some((item) => isMap(item) && item.get('name') === rule.name);
+      if (exists) {
+        sendJson(res, 409, { error: `Bu isimde kural zaten var: ${rule.name}` });
+        return;
+      }
+      seq.items.push(doc.createNode(toRuleNode(rule)));
+      const nextRaw = doc.toString();
+      const result = validateRulesText(nextRaw);
+      if (!result.ok) {
+        sendJson(res, 400, { error: result.errors.join('; '), errors: result.errors });
+        return;
+      }
+      writeRulesFile(options.rulesPath, nextRaw);
+      await options.onRulesSaved();
+      options.logger.info('Kural eklendi', { rule: rule.name });
+      sendJson(res, 200, { ok: true, raw: nextRaw, rules: result.rules.map(summarize) });
       return;
     }
 
@@ -167,8 +205,29 @@ export function startWebServer(options: WebServerOptions): WebServer {
   };
 }
 
-function summarize(rule: Rule) {
-  return {
+/** Varsayilan degerleri dosyaya yazmadan sade bir YAML dugumu uretir. */
+function toRuleNode(rule: Rule): Record<string, unknown> {
+  const match: Record<string, unknown> = { channels: rule.match.channels };
+  if (rule.match.keywords.length) match.keywords = rule.match.keywords;
+  if (rule.match.regex) match.regex = rule.match.regex;
+  if (rule.match.from_users.length) match.from_users = rule.match.from_users;
+  if (rule.match.mention_me) match.mention_me = true;
+  if (!rule.match.ignore_own) match.ignore_own = false;
+  if (rule.match.case_sensitive) match.case_sensitive = true;
+
+  const action: Record<string, unknown> = { type: rule.action.type };
+  if (rule.action.target !== 'same') action.target = rule.action.target;
+  if (rule.action.type === 'reply' || rule.action.type === 'post') {
+    action.message = rule.action.message;
+  }
+  if (rule.action.type === 'react') action.react = rule.action.react;
+  if (rule.action.http) action.http = rule.action.http;
+  if (rule.action.exec) action.exec = rule.action.exec;
+
+  return { name: rule.name, enabled: rule.enabled, match, action };
+}
+
+function summarize(rule: Rule) {  return {
     name: rule.name,
     enabled: rule.enabled,
     channels: rule.match.channels,

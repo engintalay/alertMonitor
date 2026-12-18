@@ -109,6 +109,64 @@
   #toast.err { border-color: #5c2c2c; }
   .stat { font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .stat b { color: var(--text); font-weight: 600; }
+
+  /* --- Yeni kural sihirbazi --- */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.62); z-index: 50;
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .overlay.show { display: flex; }
+  .wizard {
+    width: min(760px, 96vw); max-height: 92vh; display: flex; flex-direction: column;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.5); overflow: hidden;
+  }
+  .wizard-head {
+    display: flex; align-items: center; gap: 12px; padding: 14px 18px;
+    border-bottom: 1px solid var(--border); background: var(--panel-2);
+  }
+  .wizard-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .steps { display: flex; gap: 6px; margin-left: auto; }
+  .step-dot {
+    width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 12px; font-family: var(--mono); color: var(--muted);
+    border: 1px solid var(--border); background: #20242e;
+  }
+  .step-dot.active { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .step-dot.done { color: var(--ok); border-color: #2c5c3f; }
+  .wizard-body { padding: 18px; overflow: auto; }
+  .wizard-step { display: none; }
+  .wizard-step.active { display: block; }
+  .wizard-step h4 { margin: 0 0 4px; font-size: 14px; }
+  .wizard-step p.sub { margin: 0 0 16px; color: var(--muted); font-size: 12.5px; }
+  .field { margin-bottom: 14px; }
+  .field > label { display: block; font-size: 12.5px; color: #b9c2d4; margin-bottom: 5px; }
+  .field .help { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+  .field input[type=text], .field input[type=number], .field select, .field textarea {
+    width: 100%; padding: 8px 10px; border-radius: 7px; font: inherit; font-size: 13px;
+    background: #0c0e12; color: var(--text); border: 1px solid var(--border);
+  }
+  .field textarea { min-height: 74px; resize: vertical; font-family: var(--mono); font-size: 12.5px; }
+  .field input:focus, .field select:focus, .field textarea:focus { outline: none; border-color: var(--accent); }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 620px) { .field-row { grid-template-columns: 1fr; } }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }
+  .check input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .wizard-foot {
+    display: flex; align-items: center; gap: 8px; padding: 12px 18px;
+    border-top: 1px solid var(--border); background: var(--panel-2);
+  }
+  .wizard-foot .spacer { flex: 1; }
+  .wizard-err {
+    display: none; margin: 0 18px 12px; padding: 8px 12px; border-radius: 7px;
+    background: #2a1c1c; border: 1px solid #5c2c2c; color: #ffb4ae; font-size: 12.5px;
+  }
+  .wizard-err.show { display: block; }
+  #wizPreview {
+    margin: 0; padding: 12px; border-radius: 8px; background: #0c0e12;
+    border: 1px solid var(--border); color: #d7deea; font-family: var(--mono);
+    font-size: 12.5px; line-height: 1.55; white-space: pre; overflow: auto; max-height: 46vh;
+  }
 </style>
 </head>
 <body>
@@ -126,7 +184,7 @@
 
 <main>
   <section>
-    <h2>Kurallar <span class="spacer"></span><button id="refreshBtn">Yenile</button></h2>
+    <h2>Kurallar <span class="spacer"></span><button class="primary" id="newRuleBtn">Yeni Kural</button><button id="refreshBtn">Yenile</button></h2>
     <div class="body" id="ruleList"><div class="empty">Yukleniyor...</div></div>
   </section>
 
@@ -145,6 +203,153 @@
     </div>
   </section>
 </main>
+
+<div class="overlay" id="wizardOverlay">
+  <div class="wizard" role="dialog" aria-modal="true" aria-labelledby="wizTitle">
+    <div class="wizard-head">
+      <h3 id="wizTitle">Yeni Kural</h3>
+      <div class="steps">
+        <span class="step-dot" data-step="1">1</span>
+        <span class="step-dot" data-step="2">2</span>
+        <span class="step-dot" data-step="3">3</span>
+        <span class="step-dot" data-step="4">4</span>
+      </div>
+    </div>
+
+    <div class="wizard-body">
+      <div class="wizard-step" data-step="1">
+        <h4>1. Temel bilgiler</h4>
+        <p class="sub">Kuralin adi ve hangi kanallarda dinlenecegi.</p>
+        <div class="field">
+          <label for="wizName">Kural adi</label>
+          <input type="text" id="wizName" placeholder="ornek: acil-dm-alarm" autocomplete="off">
+          <div class="help">Benzersiz olmali; harf, rakam, tire kullanin.</div>
+        </div>
+        <div class="field">
+          <label for="wizChannels">Kanallar (virgulle)</label>
+          <input type="text" id="wizChannels" placeholder="self, @kullanici, takim/kanal" autocomplete="off">
+          <div class="help"><code>self</code> kendi DM, <code>@kullanici</code> DM, <code>takim/kanal</code> veya 26 karakter kanal id.</div>
+        </div>
+        <label class="check"><input type="checkbox" id="wizEnabled" checked> Kural hemen aktif olsun</label>
+      </div>
+
+      <div class="wizard-step" data-step="2">
+        <h4>2. Eslesme kosullari</h4>
+        <p class="sub">Bos birakirsaniz kural kanaldaki her mesaja uyar.</p>
+        <div class="field">
+          <label for="wizKeywords">Anahtar kelimeler (virgulle)</label>
+          <input type="text" id="wizKeywords" placeholder="ACIL, ARIZA, DEPLOY" autocomplete="off">
+          <div class="help">Herhangi biri gecerse tetiklenir (OR).</div>
+        </div>
+        <div class="field">
+          <label for="wizRegex">Regex (opsiyonel)</label>
+          <input type="text" id="wizRegex" placeholder="^\\s*ACIL\\b" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="wizFromUsers">Sadece su kullanicilardan (virgulle, opsiyonel)</label>
+          <input type="text" id="wizFromUsers" placeholder="@ahmet, @mehmet" autocomplete="off">
+        </div>
+        <label class="check"><input type="checkbox" id="wizMention"> Sadece bana mention edildiginde</label>
+        <label class="check"><input type="checkbox" id="wizIgnoreOwn" checked> Kendi mesajlarimi yoksay</label>
+        <label class="check"><input type="checkbox" id="wizCase"> Buyuk/kucuk harf duyarli</label>
+      </div>
+
+      <div class="wizard-step" data-step="3">
+        <h4>3. Aksiyon</h4>
+        <p class="sub">Eslesme oldugunda ne yapilsin?</p>
+        <div class="field-row">
+          <div class="field">
+            <label for="wizType">Aksiyon tipi</label>
+            <select id="wizType">
+              <option value="reply">reply - thread cevabi</option>
+              <option value="post">post - kanala yeni mesaj</option>
+              <option value="react">react - emoji reaksiyonu</option>
+              <option value="http">http - harici cagri</option>
+              <option value="exec">exec - komut calistir</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="wizTarget">Hedef kanal</label>
+            <input type="text" id="wizTarget" value="same" autocomplete="off">
+            <div class="help"><code>same</code> veya kanal tanimi.</div>
+          </div>
+        </div>
+
+        <div class="field" id="wizMessageField">
+          <label for="wizMessage">Mesaj</label>
+          <textarea id="wizMessage" placeholder="Alarm: {{message}} ({{username}})"></textarea>
+          <div class="help">Sablonlar: {{message}} {{username}} {{channel}} {{post_id}} {{rule}} {{match}}</div>
+        </div>
+
+        <div class="field" id="wizReactField" style="display:none">
+          <label for="wizReact">Emoji adi</label>
+          <input type="text" id="wizReact" value="eyes" autocomplete="off">
+        </div>
+
+        <div id="wizHttpFields" style="display:none">
+          <div class="field">
+            <label for="wizHttpUrl">URL</label>
+            <input type="text" id="wizHttpUrl" placeholder="https://example.internal/hook" autocomplete="off">
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="wizHttpMethod">Metod</label>
+              <select id="wizHttpMethod">
+                <option>POST</option><option>PUT</option><option>PATCH</option><option>GET</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="wizHttpTimeout">Zaman asimi (ms)</label>
+              <input type="number" id="wizHttpTimeout" value="10000" min="1">
+            </div>
+          </div>
+          <div class="field">
+            <label for="wizHttpHeaders">Basliklar (JSON)</label>
+            <textarea id="wizHttpHeaders" placeholder='{"Content-Type":"application/json"}'></textarea>
+          </div>
+          <div class="field">
+            <label for="wizHttpBody">Govde</label>
+            <textarea id="wizHttpBody" placeholder='{"text":"{{message}}"}'></textarea>
+          </div>
+        </div>
+
+        <div id="wizExecFields" style="display:none">
+          <div class="field">
+            <label for="wizExecCommand">Komut</label>
+            <input type="text" id="wizExecCommand" placeholder="scripts/example-action.sh" autocomplete="off">
+            <div class="help">ALLOW_EXEC=true olmadan calismaz.</div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="wizExecArgs">Argumanlar (virgulle)</label>
+              <input type="text" id="wizExecArgs" placeholder="{{username}}, {{message}}" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="wizExecTimeout">Zaman asimi (ms)</label>
+              <input type="number" id="wizExecTimeout" value="10000" min="1">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wizard-step" data-step="4">
+        <h4>4. Onizleme ve kaydet</h4>
+        <p class="sub">Asagidaki kural <code>rules.yaml</code> dosyasina eklenecek.</p>
+        <pre id="wizPreview"></pre>
+      </div>
+    </div>
+
+    <div class="wizard-err" id="wizErr"></div>
+
+    <div class="wizard-foot">
+      <button id="wizCancel">Vazgec</button>
+      <span class="spacer"></span>
+      <button id="wizBack">Geri</button>
+      <button class="primary" id="wizNext">Ileri</button>
+      <button class="primary" id="wizSave" style="display:none">Kaydet</button>
+    </div>
+  </div>
+</div>
 
 <div id="toast"></div>
 
@@ -386,6 +591,258 @@ $('revertBtn').addEventListener('click', () => {
 });
 $('refreshBtn').addEventListener('click', () => {
   loadRules().then(() => toast('Yenilendi', 'ok')).catch((e) => toast('Hata: ' + e.message, 'err'));
+});
+
+/* --- Yeni kural sihirbazi --- */
+const WIZ_TOTAL = 4;
+let wizStep = 1;
+
+function splitList(value) {
+  return String(value || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function wizError(msg) {
+  const el = $('wizErr');
+  if (!msg) { el.textContent = ''; el.classList.remove('show'); return; }
+  el.textContent = msg;
+  el.classList.add('show');
+}
+
+function updateActionFields() {
+  const t = $('wizType').value;
+  $('wizMessageField').style.display = (t === 'reply' || t === 'post') ? '' : 'none';
+  $('wizReactField').style.display = t === 'react' ? '' : 'none';
+  $('wizHttpFields').style.display = t === 'http' ? '' : 'none';
+  $('wizExecFields').style.display = t === 'exec' ? '' : 'none';
+}
+
+function collectRule() {
+  const type = $('wizType').value;
+  const rule = {
+    name: $('wizName').value.trim(),
+    enabled: $('wizEnabled').checked,
+    match: {
+      channels: splitList($('wizChannels').value),
+      keywords: splitList($('wizKeywords').value),
+      from_users: splitList($('wizFromUsers').value),
+      mention_me: $('wizMention').checked,
+      ignore_own: $('wizIgnoreOwn').checked,
+      case_sensitive: $('wizCase').checked,
+    },
+    action: {
+      type,
+      target: $('wizTarget').value.trim() || 'same',
+      message: $('wizMessage').value,
+      react: $('wizReact').value.trim() || 'eyes',
+    },
+  };
+  const regex = $('wizRegex').value.trim();
+  if (regex) rule.match.regex = regex;
+
+  if (type === 'http') {
+    let headers = {};
+    const rawHeaders = $('wizHttpHeaders').value.trim();
+    if (rawHeaders) headers = JSON.parse(rawHeaders);
+    rule.action.http = {
+      url: $('wizHttpUrl').value.trim(),
+      method: $('wizHttpMethod').value,
+      headers,
+      timeout_ms: Number($('wizHttpTimeout').value) || 10000,
+    };
+    const body = $('wizHttpBody').value;
+    if (body) rule.action.http.body = body;
+  }
+  if (type === 'exec') {
+    rule.action.exec = {
+      command: $('wizExecCommand').value.trim(),
+      args: splitList($('wizExecArgs').value),
+      timeout_ms: Number($('wizExecTimeout').value) || 10000,
+    };
+  }
+  return rule;
+}
+
+function yamlScalar(value) {
+  return JSON.stringify(String(value));
+}
+
+function toYaml(rule) {
+  const lines = [];
+  lines.push('- name: ' + yamlScalar(rule.name));
+  lines.push('  enabled: ' + rule.enabled);
+  lines.push('  match:');
+  lines.push('    channels: ' + JSON.stringify(rule.match.channels));
+  if (rule.match.keywords.length) lines.push('    keywords: ' + JSON.stringify(rule.match.keywords));
+  if (rule.match.regex) lines.push('    regex: ' + yamlScalar(rule.match.regex));
+  if (rule.match.from_users.length) lines.push('    from_users: ' + JSON.stringify(rule.match.from_users));
+  if (rule.match.mention_me) lines.push('    mention_me: true');
+  lines.push('    ignore_own: ' + rule.match.ignore_own);
+  if (rule.match.case_sensitive) lines.push('    case_sensitive: true');
+  lines.push('  action:');
+  lines.push('    type: ' + rule.action.type);
+  if (rule.action.target !== 'same') lines.push('    target: ' + yamlScalar(rule.action.target));
+  if (rule.action.type === 'reply' || rule.action.type === 'post') {
+    lines.push('    message: ' + yamlScalar(rule.action.message));
+  }
+  if (rule.action.type === 'react') lines.push('    react: ' + yamlScalar(rule.action.react));
+  if (rule.action.http) {
+    lines.push('    http:');
+    lines.push('      url: ' + yamlScalar(rule.action.http.url));
+    lines.push('      method: ' + rule.action.http.method);
+    lines.push('      headers: ' + JSON.stringify(rule.action.http.headers));
+    if (rule.action.http.body) lines.push('      body: ' + yamlScalar(rule.action.http.body));
+    lines.push('      timeout_ms: ' + rule.action.http.timeout_ms);
+  }
+  if (rule.action.exec) {
+    lines.push('    exec:');
+    lines.push('      command: ' + yamlScalar(rule.action.exec.command));
+    lines.push('      args: ' + JSON.stringify(rule.action.exec.args));
+    lines.push('      timeout_ms: ' + rule.action.exec.timeout_ms);
+  }
+  return lines.join('\n') + '\n';
+}
+
+function validateWizardStep() {
+  if (wizStep === 1) {
+    if (!$('wizName').value.trim()) return 'Kural adi zorunlu';
+    if (!splitList($('wizChannels').value).length) return 'En az bir kanal girin';
+  }
+  if (wizStep === 2) {
+    const regex = $('wizRegex').value.trim();
+    if (regex) {
+      try { new RegExp(regex.startsWith('(?i)') ? regex.slice(4) : regex); }
+      catch (e) { return 'Gecersiz regex: ' + e.message; }
+    }
+  }
+  if (wizStep === 3) {
+    const type = $('wizType').value;
+    if (type === 'http') {
+      if (!$('wizHttpUrl').value.trim()) return 'HTTP URL zorunlu';
+      try { new URL($('wizHttpUrl').value.trim()); } catch { return 'Gecerli bir URL girin'; }
+      const rawHeaders = $('wizHttpHeaders').value.trim();
+      if (rawHeaders) {
+        try {
+          const parsed = JSON.parse(rawHeaders);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return 'Basliklar JSON nesnesi olmali';
+          }
+        } catch { return 'Basliklar gecerli JSON degil'; }
+      }
+    }
+    if (type === 'exec' && !$('wizExecCommand').value.trim()) return 'Komut zorunlu';
+  }
+  return null;
+}
+
+function renderWizard() {
+  document.querySelectorAll('.wizard-step').forEach((el) => {
+    el.classList.toggle('active', Number(el.dataset.step) === wizStep);
+  });
+  document.querySelectorAll('.step-dot').forEach((el) => {
+    const n = Number(el.dataset.step);
+    el.classList.toggle('active', n === wizStep);
+    el.classList.toggle('done', n < wizStep);
+  });
+  $('wizBack').style.display = wizStep === 1 ? 'none' : '';
+  $('wizNext').style.display = wizStep === WIZ_TOTAL ? 'none' : '';
+  $('wizSave').style.display = wizStep === WIZ_TOTAL ? '' : 'none';
+  if (wizStep === WIZ_TOTAL) {
+    try {
+      $('wizPreview').textContent = toYaml(collectRule());
+    } catch (e) {
+      $('wizPreview').textContent = 'Onizleme olusturulamadi: ' + e.message;
+    }
+  }
+  wizError('');
+}
+
+function resetWizard() {
+  $('wizName').value = '';
+  $('wizChannels').value = 'self';
+  $('wizEnabled').checked = true;
+  $('wizKeywords').value = '';
+  $('wizRegex').value = '';
+  $('wizFromUsers').value = '';
+  $('wizMention').checked = false;
+  $('wizIgnoreOwn').checked = true;
+  $('wizCase').checked = false;
+  $('wizType').value = 'reply';
+  $('wizTarget').value = 'same';
+  $('wizMessage').value = '';
+  $('wizReact').value = 'eyes';
+  $('wizHttpUrl').value = '';
+  $('wizHttpMethod').value = 'POST';
+  $('wizHttpHeaders').value = '';
+  $('wizHttpBody').value = '';
+  $('wizHttpTimeout').value = '10000';
+  $('wizExecCommand').value = '';
+  $('wizExecArgs').value = '';
+  $('wizExecTimeout').value = '10000';
+  updateActionFields();
+}
+
+function openWizard() {
+  resetWizard();
+  wizStep = 1;
+  $('wizardOverlay').classList.add('show');
+  renderWizard();
+  $('wizName').focus();
+}
+
+function closeWizard() {
+  $('wizardOverlay').classList.remove('show');
+}
+
+async function saveWizard() {
+  const err = validateWizardStep();
+  if (err) { wizError(err); return; }
+  let rule;
+  try {
+    rule = collectRule();
+  } catch (e) {
+    wizError(e.message);
+    return;
+  }
+  const btn = $('wizSave');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/rules/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rule }),
+    });
+    originalRaw = data.raw;
+    if (!dirty) $('editor').value = data.raw;
+    renderRules(data.rules);
+    closeWizard();
+    toast('Kural eklendi: ' + rule.name, 'ok');
+  } catch (e) {
+    wizError(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('newRuleBtn').addEventListener('click', openWizard);
+$('wizCancel').addEventListener('click', closeWizard);
+$('wizType').addEventListener('change', updateActionFields);
+$('wizBack').addEventListener('click', () => {
+  if (wizStep > 1) { wizStep -= 1; renderWizard(); }
+});
+$('wizNext').addEventListener('click', () => {
+  const err = validateWizardStep();
+  if (err) { wizError(err); return; }
+  if (wizStep < WIZ_TOTAL) { wizStep += 1; renderWizard(); }
+});
+$('wizSave').addEventListener('click', saveWizard);
+$('wizardOverlay').addEventListener('click', (e) => {
+  if (e.target === $('wizardOverlay')) closeWizard();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('wizardOverlay').classList.contains('show')) closeWizard();
 });
 
 loadRules().catch((e) => toast('Kurallar yuklenemedi: ' + e.message, 'err'));
