@@ -49,7 +49,7 @@ rules:
   # Ornek: exec - mesaji logs/actions.log'a yaz + masaustu bildirimi
   # ALLOW_EXEC=true olmadan calismaz (guvenlik).
   - name: exec-ornek
-    enabled: false
+    enabled: true
     match:
       channels: [ "self" ]
       keywords: [ "EXECTEST" ]
@@ -60,6 +60,20 @@ rules:
         command: "scripts/example-action.sh"
         args: []
         timeout_ms: 10000
+  - name: EHaciz Banka Bekleyen Kayıt Sayısı
+    enabled: true
+    match:
+      channels:
+        - self
+      keywords:
+        - ehb_bekleyen
+      ignore_own: false
+    action:
+      type: exec
+      exec:
+        command: "scripts/ehaciz-bekleyen.sh"
+        args: []
+        timeout_ms: 60000
   # Ornek: harici HTTP
   # - name: http-bildirim
   #   enabled: false
