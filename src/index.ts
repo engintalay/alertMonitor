@@ -1,6 +1,7 @@
 import { runAction } from './actions.js';
 import { loadConfig, loadRules, watchRules, type Rule } from './config.js';
 import { compileRules, matchRules, type CompiledRule } from './filters.js';
+import { isHelpCommand, renderHelp } from './help.js';
 import { Logger } from './logger.js';
 import { MMClient } from './mm/client.js';
 import { ChannelResolver } from './mm/resolve.js';
@@ -47,9 +48,11 @@ async function main(): Promise<void> {
   }
 
   let compiled: CompiledRule[] = [];
+  let allRules: Rule[] = [];
   let lastRulesKey = '';
 
   async function reload(rules: Rule[]): Promise<void> {
+    allRules = rules;
     // Watcher ve web kaydi ayni icerigi tetikleyebilir; tekrar derlemeyi atla.
     const key = JSON.stringify(rules);
     if (key === lastRulesKey) return;
@@ -88,6 +91,31 @@ async function main(): Promise<void> {
   }
 
   async function handlePost(post: MMPost, senderName?: string): Promise<void> {
+    // Yerlesik yardim komutu: sadece hesap sahibi tetikleyebilir.
+    if (post.user_id === me.id && isHelpCommand(post.message ?? '')) {
+      const key = `help:${post.id}`;
+      if (!store.hasSeen(key)) {
+        store.markSeen(key, post.id, 'help');
+        try {
+          await client.createPost({
+            channel_id: post.channel_id,
+            message: renderHelp(allRules),
+            root_id: post.root_id || post.id,
+            props: { alertmonitor: { generated: true } },
+          });
+          status.markAction();
+          logger.info('Yardim listesi gonderildi', { postId: post.id });
+        } catch (error) {
+          status.markError((error as Error).message);
+          logger.error('Yardim listesi gonderilemedi', {
+            postId: post.id,
+            error: (error as Error).message,
+          });
+        }
+      }
+      return;
+    }
+
     const matches = matchRules(compiled, post, me);
     if (matches.length === 0) return;
 

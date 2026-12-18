@@ -76,6 +76,18 @@ rules:
 - Uygulamanın gönderdiği mesajlar `props.alertmonitor.generated=true` taşır ve
   döngüyü önlemek için filtrelenir.
 
+## Yardım komutu
+
+Hesap sahibi (`etalay`) herhangi bir kanalda tek başına şunlardan birini yazınca
+tanımlı tüm kurallar ve tetikleyicileri thread cevabı olarak listelenir:
+
+```
+help  !help  ?  yardim  yardım  komutlar  komut
+```
+
+Liste `config/rules.yaml`'dan canlı üretilir; kural eklenince/silinince otomatik güncellenir.
+Yardım cevabı da `alertmonitor.generated` işaretini taşır, döngüye girmez.
+
 ## Kural yönetimi (web arayüzü)
 
 Servis çalışırken tarayıcıdan:
