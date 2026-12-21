@@ -5,3 +5,4 @@ logs/
 run/
 .env
 *.log
+.secrets/mm-password
