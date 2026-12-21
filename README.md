@@ -39,9 +39,19 @@ LDAP kullanıcı adı/şifre ile `POST /api/v4/users/login` çağrılır:
 
 ```env
 AUTH_MODE=login
-MM_LOGIN_ID=etalay
-MM_PASSWORD_FILE=/home/engin/.secrets/mm-password
+MM_PASSWORD_FILE=/home/engin/projects/alertMonitor/.secrets/mm-password
 ```
+
+Şifre dosyası formatı (`.secrets/mm-password`, chmod 600, gitignore'lu):
+
+```
+etalay
+<şifreniz>
+```
+
+1. satır kullanıcı adı, 2. satır şifre; `#` ile başlayan satırlar yorumdur.
+Örnek: `.secrets/mm-password.example`. Kullanıcı adı/şifre ayrıca
+`MM_LOGIN_ID` / `MM_PASSWORD` ile de verilebilir (dosya varsa dosya kazanır).
 
 - Şifreyi `.env` yerine `MM_PASSWORD_FILE` (chmod 600) veya keyring'de tutun.
 - MFA aktifse login modu TOTP olmadan çalışmaz; `browser` modunu kullanın.

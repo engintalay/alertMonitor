@@ -1,7 +1,7 @@
 import type { AppConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import { BrowserTokenProvider } from './browser.js';
-import { LoginTokenProvider, readPassword } from './login.js';
+import { LoginTokenProvider, readCredentialsFile } from './login.js';
 import type { TokenProvider } from './types.js';
 
 class StaticTokenProvider implements TokenProvider {
@@ -21,19 +21,23 @@ export function createTokenProvider(config: AppConfig, logger: Logger): TokenPro
   }
 
   if (config.AUTH_MODE === 'login') {
-    const password = readPassword({
-      password: config.MM_PASSWORD,
-      passwordFile: config.MM_PASSWORD_FILE,
-    });
-    if (!config.MM_LOGIN_ID || !password) {
+    let loginId = config.MM_LOGIN_ID;
+    let password = config.MM_PASSWORD;
+    if (config.MM_PASSWORD_FILE) {
+      const file = readCredentialsFile(config.MM_PASSWORD_FILE);
+      if (file.loginId) loginId = file.loginId;
+      if (file.password) password = file.password;
+    }
+    if (!loginId || !password) {
       throw new Error(
-        'AUTH_MODE=login icin MM_LOGIN_ID ve MM_PASSWORD (veya MM_PASSWORD_FILE) gerekli.',
+        'AUTH_MODE=login icin kullanici adi ve sifre gerekli ' +
+          '(MM_LOGIN_ID/MM_PASSWORD veya MM_PASSWORD_FILE: 1. satir kullanici, 2. satir sifre).',
       );
     }
-    logger.info('Token kaynagi: login (LDAP)', { loginId: config.MM_LOGIN_ID });
+    logger.info('Token kaynagi: login (LDAP)', { loginId });
     return new LoginTokenProvider({
       baseUrl: config.baseUrl,
-      loginId: config.MM_LOGIN_ID,
+      loginId,
       password,
       logger: logger.child('login'),
     });

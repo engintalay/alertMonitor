@@ -80,3 +80,24 @@ export function readPassword(options: {
   }
   return undefined;
 }
+
+export interface FileCredentials {
+  loginId?: string;
+  password?: string;
+}
+
+/**
+ * Sifre dosyasi formati:
+ *   1. satir: kullanici adi (login_id)
+ *   2. satir: sifre
+ * '#' ile baslayan satirlar yorum sayilir. Tek satir varsa sadece sifre varsayilir.
+ */
+export function readCredentialsFile(path: string): FileCredentials {
+  const lines = readFileSync(path, 'utf8')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith('#'));
+  if (lines.length >= 2) return { loginId: lines[0], password: lines[1] };
+  if (lines.length === 1) return { password: lines[0] };
+  return {};
+}
