@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/engin/projects/alertMonitor
-ExecStart=/usr/bin/node /home/engin/projects/alertMonitor/dist/index.js
+ExecStart=/home/linuxbrew/.linuxbrew/bin/node /home/engin/projects/alertMonitor/dist/index.js
 EnvironmentFile=-/home/engin/projects/alertMonitor/.env
 Restart=on-failure
 RestartSec=5

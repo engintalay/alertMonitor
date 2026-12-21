@@ -221,6 +221,19 @@ systemctl --user enable --now alertmonitor
 journalctl --user -u alertmonitor -f
 ```
 
+Bilgisayar açılışında (login olmadan) başlaması için linger gerekir:
+
+```bash
+loginctl enable-linger "$USER"
+loginctl show-user "$USER" -p Linger   # Linger=yes olmali
+```
+
+Notlar:
+
+- Servis `dist/index.js`'i çalıştırır; kod değişince `npm run build` + `systemctl --user restart alertmonitor` gerekir.
+- Servis çalışırken `scripts/run.sh` kullanmayın (çift örnek, port çakışması olur).
+- Durdurma/başlatma: `systemctl --user stop|start|restart alertmonitor`
+
 ## Güvenlik notları
 
 - Token/şifre repoya girmez; `.env` ve `data/` `.gitignore`'da.
