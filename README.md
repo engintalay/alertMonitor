@@ -98,6 +98,25 @@ help  !help  ?  yardim  yardım  komutlar  komut
 Liste `config/rules.yaml`'dan canlı üretilir; kural eklenince/silinince otomatik güncellenir.
 Yardım cevabı da `alertmonitor.generated` işaretini taşır, döngüye girmez.
 
+## Temizlik komutu
+
+Hesap sahibi kanala `temizle` yazınca o kanaldaki komut istekleri ve uygulama
+cevapları topluca silinir (son 1000 mesaj taranır):
+
+```
+temizle          # komut + cevap
+temizle komut    # sadece komut istekleri
+temizle cevap    # sadece uygulama cevapları (generated mesajlar)
+```
+
+- Komut isteği: `help`/`menu`/`temizle` gibi yerleşik komutlar, menü thread'ine
+  yazılan numaralar ve kural keyword/regex'lerini içeren kendi mesajların.
+- Cevap: `alertmonitor.generated` işaretli uygulama mesajları (help listesi,
+  menü postu, exec çıktıları, onay mesajları).
+- Silme cevaplardan başlar, kök mesajlar sonra silinir; `temizle` mesajının
+  kendisi de silinir. Bitince özet mesajı kalır: `Temizlik tamam: X komut, Y cevap silindi.`
+- Sadece hesap sahibinin mesajları silinir; başkalarının mesajlarına dokunulmaz.
+
 ## Menü (tıklayarak seçim)
 
 Hesap sahibi bir kanala `menu` yazınca açık kurallar numaralı olarak listelenir ve

@@ -1,4 +1,5 @@
 import { runAction, type ActionContext } from './actions.js';
+import { isCleanupCommand, isCommandPost, isReplyPost, parseCleanupMode } from './cleanup.js';
 import { loadConfig, loadRules, watchRules, type Rule } from './config.js';
 import {
   compileRules,
@@ -377,12 +378,100 @@ async function main(): Promise<void> {
     await runMenuOption(menu, index);
   }
 
+  async function handleCleanupCommand(post: MMPost): Promise<void> {
+    if (post.user_id !== me.id) return;
+    const key = `temizle:${post.id}`;
+    if (store.hasSeen(key)) return;
+    store.markSeen(key, post.id, 'temizle');
+
+    const mode = parseCleanupMode(post.message ?? '');
+    const MAX_SCAN = 1000;
+    const collected: MMPost[] = [];
+    let scanned = 0;
+    let beforeId: string | undefined;
+
+    try {
+      while (scanned < MAX_SCAN) {
+        const page = await client.getPostsPage(post.channel_id, { beforeId, perPage: 100 });
+        const batch = Object.values(page.posts);
+        if (batch.length === 0) break;
+        scanned += batch.length;
+        for (const item of batch) {
+          if (item.user_id !== me.id) continue;
+          const reply = isReplyPost(item);
+          const command = !reply && isCommandPost(item, allRules);
+          if (mode === 'replies' && !reply) continue;
+          if (mode === 'commands' && !command) continue;
+          collected.push(item);
+        }
+        const lastId = page.order[page.order.length - 1];
+        if (!lastId || lastId === beforeId || batch.length < 100) break;
+        beforeId = lastId;
+      }
+    } catch (error) {
+      status.markError((error as Error).message);
+      logger.error('Temizlik taramasi basarisiz', { error: (error as Error).message });
+      return;
+    }
+
+    // Temizle komutunun kendisi her modda silinir.
+    if (!collected.some((item) => item.id === post.id)) collected.push(post);
+
+    // Once cevaplar (yeni), sonra kokler silinsin.
+    collected.sort((a, b) => b.create_at - a.create_at);
+
+    let deletedCommands = 0;
+    let deletedReplies = 0;
+    let failed = 0;
+    for (const item of collected) {
+      try {
+        await client.deletePost(item.id);
+        if (isReplyPost(item)) deletedReplies += 1;
+        else deletedCommands += 1;
+        store.deleteMenu(item.id);
+        store.deleteConfirmation(item.id);
+      } catch (error) {
+        failed += 1;
+        if (failed <= 3) {
+          logger.warn('Mesaj silinemedi', { postId: item.id, error: (error as Error).message });
+        }
+      }
+    }
+
+    status.markAction();
+    logger.info('Temizlik yapildi', {
+      channelId: post.channel_id,
+      mode,
+      scanned,
+      deletedCommands,
+      deletedReplies,
+      failed,
+    });
+
+    await client
+      .createPost({
+        channel_id: post.channel_id,
+        message:
+          `Temizlik tamam: ${deletedCommands} komut, ${deletedReplies} cevap silindi` +
+          (failed > 0 ? `, ${failed} silinemedi.` : '.'),
+        props: GENERATED_PROPS,
+      })
+      .catch((error: unknown) => {
+        logger.warn('Temizlik ozeti gonderilemedi', { error: (error as Error).message });
+      });
+  }
+
   async function handlePost(post: MMPost, senderName?: string): Promise<void> {
     // Uygulamanin urettigi mesajlar hicbir komut/kural tetiklemesin.
     if (isGeneratedPost(post)) return;
 
     if (isMenuCommand(post.message ?? '')) {
       await handleMenuCommand(post);
+      return;
+    }
+
+    if (isCleanupCommand(post.message ?? '')) {
+      await handleCleanupCommand(post);
       return;
     }
 

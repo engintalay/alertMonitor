@@ -79,6 +79,19 @@ export class MMClient {
     return this.request<MMPost>(`/api/v4/posts/${encodeURIComponent(postId)}`);
   }
 
+  async getPostsPage(
+    channelId: string,
+    options: { beforeId?: string; perPage?: number } = {},
+  ): Promise<MMPostList> {
+    return this.request<MMPostList>(`/api/v4/channels/${encodeURIComponent(channelId)}/posts`, {
+      query: { per_page: options.perPage ?? 100, ...(options.beforeId ? { before: options.beforeId } : {}) },
+    });
+  }
+
+  async deletePost(postId: string): Promise<void> {
+    await this.request(`/api/v4/posts/${encodeURIComponent(postId)}`, { method: 'DELETE' });
+  }
+
   async createPost(input: {
     channel_id: string;
     message: string;

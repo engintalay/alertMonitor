@@ -52,6 +52,7 @@ export function renderHelp(rules: Rule[]): string {
   lines.push('');
   lines.push('`help` listeyi gösterir, `menu` kuralları tıklanabilir menüde sunar.');
   lines.push('`menu ehb` ile isim filtresi uygulanır.');
+  lines.push('`temizle` komut isteklerini ve cevapları siler (`temizle komut` / `temizle cevap`).');
   lines.push('');
 
   if (rules.length === 0) {
