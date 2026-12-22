@@ -125,6 +125,22 @@ rules:
         args: []
         timeout_ms: 10000
         reply_output: true
+  - name: dseneme
+    enabled: true
+    match:
+      channels:
+        - self
+        - a5jm8cuptfg1pdy37hqcsbro7e
+      keywords:
+        - ehb_bekleyen
+      ignore_own: false
+    action:
+      type: exec
+      exec:
+        command: scripts/ehaciz-bekleyen.sh
+        args: []
+        timeout_ms: 10000
+        reply_output: true
   # Ornek: harici HTTP
   # - name: http-bildirim
   #   enabled: false
