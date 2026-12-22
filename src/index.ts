@@ -1,5 +1,11 @@
 import { runAction, type ActionContext } from './actions.js';
-import { isCleanupCommand, isCommandPost, isReplyPost, parseCleanupMode } from './cleanup.js';
+import {
+  confirmationResponse,
+  isBuiltinCommand,
+  isCleanupCommand,
+  isReplyPost,
+  parseCleanupMode,
+} from './cleanup.js';
 import { loadConfig, loadRules, watchRules, type Rule } from './config.js';
 import {
   compileRules,
@@ -330,6 +336,7 @@ async function main(): Promise<void> {
         post.channel_id,
         me.id,
         rules.map((rule) => rule.name),
+        post.id,
       );
       for (let index = 0; index < rules.length; index += 1) {
         const emoji = menuEmoji(index);
@@ -386,7 +393,7 @@ async function main(): Promise<void> {
 
     const mode = parseCleanupMode(post.message ?? '');
     const MAX_SCAN = 1000;
-    const collected: MMPost[] = [];
+    const mine: MMPost[] = [];
     let scanned = 0;
     let beforeId: string | undefined;
 
@@ -397,12 +404,7 @@ async function main(): Promise<void> {
         if (batch.length === 0) break;
         scanned += batch.length;
         for (const item of batch) {
-          if (item.user_id !== me.id) continue;
-          const reply = isReplyPost(item);
-          const command = !reply && isCommandPost(item, allRules);
-          if (mode === 'replies' && !reply) continue;
-          if (mode === 'commands' && !command) continue;
-          collected.push(item);
+          if (item.user_id === me.id) mine.push(item);
         }
         const lastId = page.order[page.order.length - 1];
         if (!lastId || lastId === beforeId || batch.length < 100) break;
@@ -414,16 +416,68 @@ async function main(): Promise<void> {
       return;
     }
 
-    // Temizle komutunun kendisi her modda silinir.
-    if (!collected.some((item) => item.id === post.id)) collected.push(post);
+    // 1) Dinlenilen komutlar: yerlesik komutlar, menu/onay cevaplari ve
+    //    gercekten bir kurali tetikleyen mesajlar. Rastgele mesajlar degil.
+    const isListenedCommand = (item: MMPost): boolean => {
+      if (isReplyPost(item)) return false;
+      const message = item.message ?? '';
+      if (isBuiltinCommand(message)) return true;
+      if (item.root_id) {
+        if (store.getMenu(item.root_id) && optionIndexFromText(message) !== undefined) return true;
+        if (store.getConfirmation(item.root_id) && confirmationResponse(message)) return true;
+      }
+      return matchRules(compiled, item, me).length > 0;
+    };
+    const commands = mine.filter(isListenedCommand);
+    const commandIds = new Set(commands.map((item) => item.id));
+    const commandRoots = new Set(
+      commands.map((item) => item.root_id).filter((id): id is string => Boolean(id)),
+    );
 
+    // 2) Bu komutlara verilen cevaplar: thread cevaplarin + store'da eslesmesi
+    //    kayitli menu/onay mesajlari ve onlarin cevaplarini zincirleme bul.
+    const responseIds = new Set<string>();
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const item of mine) {
+        if (!isReplyPost(item) || commandIds.has(item.id) || responseIds.has(item.id)) continue;
+        let hit = Boolean(
+          item.root_id &&
+            (commandIds.has(item.root_id) ||
+              commandRoots.has(item.root_id) ||
+              responseIds.has(item.root_id)),
+        );
+        if (!hit) {
+          const menu = store.getMenu(item.id);
+          if (
+            menu?.commandPostId &&
+            (commandIds.has(menu.commandPostId) || responseIds.has(menu.commandPostId))
+          ) {
+            hit = true;
+          }
+        }
+        if (!hit) {
+          const sourceId = store.getConfirmation(item.id)?.context.post.id;
+          if (sourceId && (commandIds.has(sourceId) || responseIds.has(sourceId))) hit = true;
+        }
+        if (hit) {
+          responseIds.add(item.id);
+          changed = true;
+        }
+      }
+    }
+
+    const targets: MMPost[] = [];
+    if (mode !== 'replies') targets.push(...commands);
+    if (mode !== 'commands') targets.push(...mine.filter((item) => responseIds.has(item.id)));
     // Once cevaplar (yeni), sonra kokler silinsin.
-    collected.sort((a, b) => b.create_at - a.create_at);
+    targets.sort((a, b) => b.create_at - a.create_at);
 
     let deletedCommands = 0;
     let deletedReplies = 0;
     let failed = 0;
-    for (const item of collected) {
+    for (const item of targets) {
       try {
         await client.deletePost(item.id);
         if (isReplyPost(item)) deletedReplies += 1;
@@ -478,12 +532,12 @@ async function main(): Promise<void> {
     // Onay mesaji thread'ine yazilan "evet" / "hayir" da ayni isi yapar.
     if (post.user_id === me.id && post.root_id) {
       const confirmation = store.getConfirmation(post.root_id);
-      const answer = (post.message ?? '').trim().toLocaleLowerCase('tr-TR');
-      if (confirmation && ['evet', 'onay', 'onayla', 'yes', 'ok'].includes(answer)) {
+      const answer = confirmationResponse(post.message ?? '');
+      if (confirmation && answer === 'approve') {
         await resolveConfirmation(confirmation, true);
         return;
       }
-      if (confirmation && ['hayir', 'hayır', 'iptal', 'no'].includes(answer)) {
+      if (confirmation && answer === 'reject') {
         await resolveConfirmation(confirmation, false);
         return;
       }

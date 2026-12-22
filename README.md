@@ -109,12 +109,15 @@ temizle komut    # sadece komut istekleri
 temizle cevap    # sadece uygulama cevapları (generated mesajlar)
 ```
 
-- Komut isteği: `help`/`menu`/`temizle` gibi yerleşik komutlar, menü thread'ine
-  yazılan numaralar ve kural keyword/regex'lerini içeren kendi mesajların.
-- Cevap: `alertmonitor.generated` işaretli uygulama mesajları (help listesi,
-  menü postu, exec çıktıları, onay mesajları).
-- Silme cevaplardan başlar, kök mesajlar sonra silinir; `temizle` mesajının
-  kendisi de silinir. Bitince özet mesajı kalır: `Temizlik tamam: X komut, Y cevap silindi.`
+- Komut isteği: yalnızca uygulamanın dinlediği komutlar — yerleşik komutlar
+  (`help`/`menu`/`temizle`), menü/onay thread'lerine yazılan seçimler ve
+  gerçekten bir kuralı tetikleyen mesajlar (örn. `ehb_bekleyen`). Rastgele
+  mesajlar silinmez.
+- Cevap: yalnızca o komutlara verilen cevaplar — thread cevapları ile
+  store'da eşleşmesi kayıtlı menü/onay mesajları ve onların cevapları.
+  Eşleşmesi olmayan eski mesajlara dokunulmaz.
+- Silme cevaplardan başlar, kök mesajlar sonra silinir; bitince özet mesajı kalır:
+  `Temizlik tamam: X komut, Y cevap silindi.`
 - Sadece hesap sahibinin mesajları silinir; başkalarının mesajlarına dokunulmaz.
 
 ## Menü (tıklayarak seçim)

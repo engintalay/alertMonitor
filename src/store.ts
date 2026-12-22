@@ -9,6 +9,7 @@ interface MenuRow {
   owner_id: string;
   options_json: string;
   created_at: number;
+  command_post_id?: string | null;
 }
 
 export interface MenuRecord {
@@ -17,6 +18,8 @@ export interface MenuRecord {
   ownerId: string;
   ruleNames: string[];
   createdAt: number;
+  /** Bu menuyu acan komut mesajinin id'si (temizlik eslemesi icin). */
+  commandPostId?: string;
 }
 
 interface ConfirmationRow {
@@ -71,6 +74,11 @@ export class Store {
         created_at integer not null
       );
     `);
+    // Eski veritabanlarinda menuyu acan komut kolonu yoksa ekle.
+    const menuCols = this.db.prepare('pragma table_info(menus)').all() as Array<{ name: string }>;
+    if (!menuCols.some((col) => col.name === 'command_post_id')) {
+      this.db.exec('alter table menus add column command_post_id text');
+    }
   }
 
   hasSeen(key: string): boolean {
@@ -107,18 +115,20 @@ export class Store {
     channelId: string,
     ownerId: string,
     ruleNames: string[],
+    commandPostId?: string,
   ): void {
     this.db
       .prepare(
-        `insert into menus (post_id, channel_id, owner_id, options_json, created_at)
-         values (?, ?, ?, ?, ?)
+        `insert into menus (post_id, channel_id, owner_id, options_json, created_at, command_post_id)
+         values (?, ?, ?, ?, ?, ?)
          on conflict(post_id) do update set
            channel_id = excluded.channel_id,
            owner_id = excluded.owner_id,
            options_json = excluded.options_json,
-           created_at = excluded.created_at`,
+           created_at = excluded.created_at,
+           command_post_id = excluded.command_post_id`,
       )
-      .run(postId, channelId, ownerId, JSON.stringify(ruleNames), Date.now());
+      .run(postId, channelId, ownerId, JSON.stringify(ruleNames), Date.now(), commandPostId ?? null);
   }
 
   /** Sure dolmus menuyu siler ve dondurmez. */
@@ -144,6 +154,7 @@ export class Store {
       ownerId: row.owner_id,
       ruleNames,
       createdAt: row.created_at,
+      ...(row.command_post_id ? { commandPostId: row.command_post_id } : {}),
     };
   }
 
